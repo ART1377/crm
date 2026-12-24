@@ -6,18 +6,10 @@ interface AmountInWordsProps {
   className?: string;
 }
 
-export function AmountInWords({
-  amount,
-  currency = 'ریال',
-  className = '',
-}: AmountInWordsProps) {
+export function AmountInWords({ amount, currency = 'ریال', className = '' }: AmountInWordsProps) {
   const roundedAmount = Math.round(amount);
 
-  if (
-    !Number.isFinite(amount) ||
-    roundedAmount <= 0 ||
-    !Number.isSafeInteger(roundedAmount)
-  ) {
+  if (!Number.isFinite(amount) || roundedAmount <= 0 || !Number.isSafeInteger(roundedAmount)) {
     return null;
   }
 

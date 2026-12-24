@@ -17,7 +17,6 @@ export function formatCommissionAmount(
   return `${Math.round(number).toLocaleString('fa-IR')} ${currency === 'TOMAN' ? 'تومان' : 'ریال'}`;
 }
 
-
 export type CommissionAmountField = 'total' | 'company' | 'our';
 export type CommissionAmounts = { total: number; company: number; our: number };
 

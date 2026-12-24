@@ -326,7 +326,7 @@ export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
                     className="company-row group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-200 hover:shadow-[0_16px_34px_-24px_rgba(15,23,42,0.38)]"
                   >
                     <div className="flex items-start gap-3">
-                      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-sky-100 bg-gradient-to-br from-sky-50 to-indigo-50 text-sky-700">
+                      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-sky-100 bg-slate-50">
                         <Building2 size={19} />
                       </span>
                       <div className="min-w-0 flex-1">

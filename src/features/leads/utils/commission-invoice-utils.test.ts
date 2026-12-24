@@ -33,7 +33,6 @@ test('recalculates our percentage when the company rate changes', () => {
   assert.equal(result.ourAmount, 150_000_000);
 });
 
-
 test('calculates our share when total and company amounts are entered', () => {
   const result = resolveCommissionAmounts(
     { total: 500_000_000, company: 200_000_000, our: 0 },
@@ -78,9 +77,6 @@ test('derives percentages from entered money amounts with up to three decimals',
 });
 
 test('does not allow a negative calculated share', () => {
-  const result = resolveCommissionAmounts(
-    { total: 100, company: 150, our: 0 },
-    'our'
-  );
+  const result = resolveCommissionAmounts({ total: 100, company: 150, our: 0 }, 'our');
   assert.deepEqual(result, { total: 100, company: 150, our: 0 });
 });

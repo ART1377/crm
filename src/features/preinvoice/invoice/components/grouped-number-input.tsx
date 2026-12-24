@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
 import { Input } from '@/features/preinvoice/components/ui/input';
+import { useEffect, useRef, useState } from 'react';
 import { AmountInWords } from '../../components/amount-in-words';
 import { formatGroupedInputValue, parseLocalizedNumber } from '../../utils/calculations';
 

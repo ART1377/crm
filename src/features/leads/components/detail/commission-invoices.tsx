@@ -548,7 +548,9 @@ export function CommissionInvoicesCard({
       return;
     }
     if (!preview.isSplitValid) {
-      toast.error('مجموع کمیسیون باید دقیقاً برابر مجموع سهم شرکت و سهم ما باشد. دو مبلغ ورودی را بررسی کن.');
+      toast.error(
+        'مجموع کمیسیون باید دقیقاً برابر مجموع سهم شرکت و سهم ما باشد. دو مبلغ ورودی را بررسی کن.'
+      );
       return;
     }
     if (!preview.isWithinBase) {
@@ -883,7 +885,8 @@ export function CommissionInvoicesCard({
                   <div>
                     <h3 className="text-sm font-bold">تقسیم کمیسیون</h3>
                     <p className="text-muted-foreground mt-1 text-[11px]">
-                      مبلغ‌ها مبنای اصلی هستند؛ دو مبلغ را وارد کن تا مبلغ سوم و درصدهای هر سه بخش خودکار محاسبه شوند.
+                      مبلغ‌ها مبنای اصلی هستند؛ دو مبلغ را وارد کن تا مبلغ سوم و درصدهای هر سه بخش
+                      خودکار محاسبه شوند.
                     </p>
                   </div>
                   <span className="bg-muted text-muted-foreground rounded-full px-2.5 py-1 text-[10px] font-semibold">
@@ -904,7 +907,8 @@ export function CommissionInvoicesCard({
                     />
                   </Field>
                   <p className="text-muted-foreground text-[11px] leading-5">
-                    دو مبلغ را وارد کن؛ مبلغ سوم به‌صورت خودکار از جمع یا تفاضل آن‌ها محاسبه می‌شود. درصدها فقط از روی مبلغ هر سهم و مبلغ پایه فاکتور محاسبه می‌شوند.
+                    دو مبلغ را وارد کن؛ مبلغ سوم به‌صورت خودکار از جمع یا تفاضل آن‌ها محاسبه می‌شود.
+                    درصدها فقط از روی مبلغ هر سهم و مبلغ پایه فاکتور محاسبه می‌شوند.
                   </p>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-3">
@@ -917,9 +921,11 @@ export function CommissionInvoicesCard({
                         value={displayCommissionPercent(preview.totalPercent)}
                         readOnly
                         aria-label="درصد کل کمیسیون محاسبه‌شده"
-                        className="pl-9 bg-muted/40"
+                        className="bg-muted/40 pl-9"
                       />
-                      <span className="text-muted-foreground absolute top-1/2 left-3 -translate-y-1/2">٪</span>
+                      <span className="text-muted-foreground absolute top-1/2 left-3 -translate-y-1/2">
+                        ٪
+                      </span>
                     </div>
                   </Field>
                   <Field label="درصد سهم شرکت">
@@ -931,9 +937,11 @@ export function CommissionInvoicesCard({
                         value={displayCommissionPercent(preview.companyPercent)}
                         readOnly
                         aria-label="درصد سهم شرکت محاسبه‌شده"
-                        className="pl-9 bg-muted/40"
+                        className="bg-muted/40 pl-9"
                       />
-                      <span className="text-muted-foreground absolute top-1/2 left-3 -translate-y-1/2">٪</span>
+                      <span className="text-muted-foreground absolute top-1/2 left-3 -translate-y-1/2">
+                        ٪
+                      </span>
                     </div>
                   </Field>
                   <Field label="درصد سهم ما">
@@ -945,9 +953,11 @@ export function CommissionInvoicesCard({
                         value={displayCommissionPercent(preview.ourPercent)}
                         readOnly
                         aria-label="درصد سهم ما محاسبه‌شده"
-                        className="pl-9 bg-muted/40"
+                        className="bg-muted/40 pl-9"
                       />
-                      <span className="text-muted-foreground absolute top-1/2 left-3 -translate-y-1/2">٪</span>
+                      <span className="text-muted-foreground absolute top-1/2 left-3 -translate-y-1/2">
+                        ٪
+                      </span>
                     </div>
                   </Field>
                 </div>
@@ -962,9 +972,7 @@ export function CommissionInvoicesCard({
                       dir="ltr"
                       value={totalCommissionAmountText}
                       onChange={(event) => updateCommissionAmount('total', event)}
-                      onBlur={() =>
-                        setTotalCommissionAmountText(moneyInput(preview.totalAmount))
-                      }
+                      onBlur={() => setTotalCommissionAmountText(moneyInput(preview.totalAmount))}
                       disabled={form.amountBeforeVat <= 0 || calculatedCommissionField === 'total'}
                       placeholder="مبلغ کمیسیون"
                       autoComplete="off"
@@ -993,7 +1001,9 @@ export function CommissionInvoicesCard({
                       onBlur={() =>
                         setCompanyCommissionAmountText(moneyInput(preview.companyAmount))
                       }
-                      disabled={form.amountBeforeVat <= 0 || calculatedCommissionField === 'company'}
+                      disabled={
+                        form.amountBeforeVat <= 0 || calculatedCommissionField === 'company'
+                      }
                       placeholder="مبلغ سهم شرکت"
                       autoComplete="off"
                       aria-label="مبلغ سهم شرکت"
@@ -1018,14 +1028,12 @@ export function CommissionInvoicesCard({
                       dir="ltr"
                       value={ourCommissionAmountText}
                       onChange={(event) => updateCommissionAmount('our', event)}
-                      onBlur={() =>
-                        setOurCommissionAmountText(moneyInput(preview.ourAmount))
-                      }
+                      onBlur={() => setOurCommissionAmountText(moneyInput(preview.ourAmount))}
                       disabled={form.amountBeforeVat <= 0 || calculatedCommissionField === 'our'}
                       placeholder="مبلغ سهم ما"
                       autoComplete="off"
                       aria-label="مبلغ سهم ما"
-                      className="mt-2 text-primary text-sm font-extrabold tabular-nums"
+                      className="text-primary mt-2 text-sm font-extrabold tabular-nums"
                     />
                     <p className="text-muted-foreground mt-1 text-[10px]">
                       {form.currency === 'TOMAN' ? 'تومان' : 'ریال'}
