@@ -1,2 +1,2 @@
-pnpm exec prettier --write . --ignore-path .gitignore
+pnpm exec prettier --write .
 pnpm exec eslint . --fix --ignore-pattern .next --ignore-pattern node_modules

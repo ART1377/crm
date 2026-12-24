@@ -32,29 +32,25 @@ export async function GET(_request: Request, { params }: Context) {
             rows.map((row) => ({ id: row.id, role: row.role, details: row.details }))
           ),
       products: () =>
-        db.preInvoiceProduct
-          .findMany({ orderBy: { updatedAt: 'desc' } })
-          .then((rows: any[]) =>
-            rows.map((row) => ({
-              ...row,
-              createdAt: row.createdAt.toISOString(),
-              updatedAt: row.updatedAt.toISOString(),
-            }))
-          ),
+        db.preInvoiceProduct.findMany({ orderBy: { updatedAt: 'desc' } }).then((rows: any[]) =>
+          rows.map((row) => ({
+            ...row,
+            createdAt: row.createdAt.toISOString(),
+            updatedAt: row.updatedAt.toISOString(),
+          }))
+        ),
       units: () =>
         db.preInvoiceUnit
           .findMany({ orderBy: { value: 'asc' } })
           .then((rows: any[]) => rows.map((row) => ({ id: row.id, value: row.value }))),
       templates: () =>
-        db.preInvoiceTemplate
-          .findMany({ orderBy: { updatedAt: 'desc' } })
-          .then((rows: any[]) =>
-            rows.map((row) => ({
-              ...row,
-              createdAt: row.createdAt.toISOString(),
-              updatedAt: row.updatedAt.toISOString(),
-            }))
-          ),
+        db.preInvoiceTemplate.findMany({ orderBy: { updatedAt: 'desc' } }).then((rows: any[]) =>
+          rows.map((row) => ({
+            ...row,
+            createdAt: row.createdAt.toISOString(),
+            updatedAt: row.updatedAt.toISOString(),
+          }))
+        ),
     } as Record<string, () => Promise<unknown>>;
     if (!data[collection])
       return NextResponse.json({ error: 'مجموعه داده شناخته نشد.' }, { status: 404 });
