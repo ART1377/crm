@@ -605,7 +605,12 @@ export async function buildInvoiceWorkbook(draft: InvoiceDraft): Promise<Uint8Ar
     `B${TOTAL_ROW}`,
     draft.notes ? `توضیحات: ${draft.notes}` : 'توضیحات:'
   );
-  sheetXml = setString(sheetXml, 'AH34', numberToPersianWords(Math.round(invoiceTotals.total)));
+  // Exported invoice amounts remain numeric in Rial; the written amount is displayed in Toman.
+  sheetXml = setString(
+    sheetXml,
+    'AH34',
+    numberToPersianWords(Math.round(invoiceTotals.total / 10), 'تومان')
+  );
 
   const cashMark = draft.paymentCondition === 'cash' ? '☑' : '□';
   const nonCashMark = draft.paymentCondition === 'non-cash' ? '☑' : '□';

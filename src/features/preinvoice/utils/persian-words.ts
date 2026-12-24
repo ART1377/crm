@@ -35,12 +35,17 @@ function threeDigitWords(value: number): string {
   return parts.filter(Boolean).join(' و ');
 }
 
-export function numberToPersianWords(amount: number): string {
+export type PersianCurrencyUnit = 'ریال' | 'تومان';
+
+export function numberToPersianWords(
+  amount: number,
+  currency: PersianCurrencyUnit = 'ریال'
+): string {
   if (!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(amount)) {
     throw new Error('مبلغ برای تبدیل به حروف معتبر نیست.');
   }
 
-  if (amount === 0) return 'صفر ریال';
+  if (amount === 0) return `صفر ${currency}`;
 
   const groups: string[] = [];
   let remainder = amount;
@@ -57,5 +62,5 @@ export function numberToPersianWords(amount: number): string {
     scaleIndex += 1;
   }
 
-  return `${groups.join(' و ')} ریال`;
+  return `${groups.join(' و ')} ${currency}`;
 }

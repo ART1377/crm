@@ -28,16 +28,19 @@ function asDecimal(value: number) {
   return new Prisma.Decimal(String(value));
 }
 
-function calculateAmounts(input: ReturnType<typeof commissionInvoiceInputSchema.parse>) {
-  const amount = asDecimal(input.amountBeforeVat);
-  const totalRate = asDecimal(input.totalCommissionPercent);
-  const companyRate = asDecimal(input.companyCommissionPercent);
-  const ourRate = totalRate.minus(companyRate);
-  const round = (value: Prisma.Decimal) => value.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
-  const totalCommissionAmount = round(amount.mul(totalRate).div(100));
-  const companyCommissionAmount = round(amount.mul(companyRate).div(100));
-  const ourCommissionAmount = totalCommissionAmount.minus(companyCommissionAmount);
-  return { ourRate, totalCommissionAmount, companyCommissionAmount, ourCommissionAmount };
+function calculateRatesFromAmounts(
+  amountBeforeVat: number,
+  totalCommissionAmount: number,
+  companyCommissionAmount: number
+) {
+  const base = asDecimal(amountBeforeVat);
+  const totalAmount = asDecimal(totalCommissionAmount);
+  const companyAmount = asDecimal(companyCommissionAmount);
+  const toRate = (amount: Prisma.Decimal) =>
+    amount.mul(100).div(base).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP);
+  const totalRate = toRate(totalAmount);
+  const companyRate = toRate(companyAmount);
+  return { totalRate, companyRate, ourRate: totalRate.minus(companyRate) };
 }
 
 export async function GET(_request: Request, { params }: Context) {
@@ -78,7 +81,11 @@ export async function POST(request: Request, { params }: Context) {
         { status: 400 }
       );
     const input = parsed.data;
-    const amounts = calculateAmounts(input);
+    const rates = calculateRatesFromAmounts(
+      input.amountBeforeVat,
+      input.totalCommissionAmount,
+      input.companyCommissionAmount
+    );
     const row = await db.commissionInvoice.create({
       data: {
         leadId: id,
@@ -89,12 +96,12 @@ export async function POST(request: Request, { params }: Context) {
         currency: input.currency,
         amountBeforeVat: asDecimal(input.amountBeforeVat),
         amountAfterVat: asDecimal(input.amountAfterVat),
-        totalCommissionPercent: asDecimal(input.totalCommissionPercent),
-        companyCommissionPercent: asDecimal(input.companyCommissionPercent),
-        ourCommissionPercent: amounts.ourRate,
-        totalCommissionAmount: amounts.totalCommissionAmount,
-        companyCommissionAmount: amounts.companyCommissionAmount,
-        ourCommissionAmount: amounts.ourCommissionAmount,
+        totalCommissionPercent: rates.totalRate,
+        companyCommissionPercent: rates.companyRate,
+        ourCommissionPercent: rates.ourRate,
+        totalCommissionAmount: asDecimal(input.totalCommissionAmount),
+        companyCommissionAmount: asDecimal(input.companyCommissionAmount),
+        ourCommissionAmount: asDecimal(input.ourCommissionAmount),
         notes: input.notes || null,
       },
     });

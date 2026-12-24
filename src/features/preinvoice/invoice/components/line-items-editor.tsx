@@ -298,6 +298,8 @@ export function LineItemsEditor({
                   value={item.unitPrice}
                   onChange={(value) => updateItem(item.id, 'unitPrice', value)}
                   label={`مبلغ واحد قلم ${index + 1}`}
+                  amountCurrency="ریال"
+                  amountInWordsCurrency="تومان"
                 />
               </Field>
               <Field label="تخفیف (ریال)" className="col-span-2 min-w-0 lg:col-span-4">
@@ -305,6 +307,8 @@ export function LineItemsEditor({
                   value={item.discount}
                   onChange={(value) => updateItem(item.id, 'discount', value)}
                   label={`تخفیف قلم ${index + 1}`}
+                  amountCurrency="ریال"
+                  amountInWordsCurrency="تومان"
                 />
               </Field>
             </div>

@@ -1,7 +1,8 @@
 'use client';
 
-import { Input } from '@/features/preinvoice/components/ui/input';
 import { useEffect, useRef, useState } from 'react';
+import { Input } from '@/features/preinvoice/components/ui/input';
+import { AmountInWords } from '../../components/amount-in-words';
 import { formatGroupedInputValue, parseLocalizedNumber } from '../../utils/calculations';
 
 interface GroupedNumberInputProps {
@@ -9,6 +10,8 @@ interface GroupedNumberInputProps {
   onChange: (value: number) => void;
   label: string;
   placeholder?: string;
+  amountCurrency?: 'ریال' | 'تومان';
+  amountInWordsCurrency?: 'ریال' | 'تومان';
 }
 
 function relevantCharacters(value: string): number {
@@ -30,6 +33,8 @@ export function GroupedNumberInput({
   onChange,
   label,
   placeholder = '۰',
+  amountCurrency,
+  amountInWordsCurrency,
 }: GroupedNumberInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
@@ -54,16 +59,26 @@ export function GroupedNumberInput({
   };
 
   return (
-    <Input
-      ref={inputRef}
-      value={displayValue}
-      onChange={(event) => handleChange(event.target.value, event.target.selectionStart)}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      inputMode="decimal"
-      dir="ltr"
-      aria-label={label}
-      placeholder={placeholder}
-    />
+    <>
+      <Input
+        ref={inputRef}
+        value={displayValue}
+        onChange={(event) => handleChange(event.target.value, event.target.selectionStart)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        inputMode="decimal"
+        dir="ltr"
+        aria-label={label}
+        placeholder={placeholder}
+      />
+      {amountCurrency ? (
+        <AmountInWords
+          amount={
+            amountCurrency === 'ریال' && amountInWordsCurrency === 'تومان' ? value / 10 : value
+          }
+          currency={amountInWordsCurrency ?? amountCurrency}
+        />
+      ) : null}
+    </>
   );
 }

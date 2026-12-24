@@ -28,6 +28,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { preInvoiceDataClient } from '@/features/preinvoice/api/collections-client';
+import { AmountInWords } from '@/features/preinvoice/components/amount-in-words';
 import { Select, type SelectOption } from '@/features/preinvoice/components/ui/select';
 import { CompanyAutocomplete } from '@/features/preinvoice/invoice/components/company-autocomplete';
 import {
@@ -56,6 +57,10 @@ import {
   calculateCommissionShares,
   formatCommissionAmount,
   parseLocalizedAmount,
+  percentageFromAmount,
+  resolveCommissionAmounts,
+  type CommissionAmountField,
+  type CommissionAmounts,
 } from '@/features/leads/utils/commission-invoice-utils';
 
 const DEFAULT_VAT_RATE = 10;
@@ -71,6 +76,9 @@ const DEFAULT_FORM: CommissionInvoiceInput = {
   amountAfterVat: 0,
   totalCommissionPercent: 3,
   companyCommissionPercent: 1.2,
+  totalCommissionAmount: 0,
+  companyCommissionAmount: 0,
+  ourCommissionAmount: 0,
   notes: '',
 };
 
@@ -124,12 +132,25 @@ function normalizeDecimalInput(value: string) {
     .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
     .replace(/[٫،,]/g, '.')
     .replace(/[^0-9.]/g, '');
-  const [whole = '', ...fraction] = normalized.split('.');
-  return fraction.length ? `${whole}.${fraction.join('')}` : whole;
+  const [rawWhole = '', ...fraction] = normalized.split('.');
+  if (fraction.length === 0) return rawWhole;
+  const whole = rawWhole || '0';
+  const decimalPart = fraction.join('').slice(0, 3);
+  // Preserve a trailing decimal separator while the user is still typing.
+  return `${whole}.${decimalPart}`;
 }
 
 function displayPercent(value: number) {
-  return String(Number(value.toFixed(2)));
+  return String(Number(value.toFixed(3)));
+}
+
+function roundCommissionPercent(value: number) {
+  return Number(value.toFixed(3));
+}
+
+function displayCommissionPercent(value: number) {
+  if (!Number.isFinite(value)) return '0';
+  return roundCommissionPercent(value).toString();
 }
 
 function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
@@ -144,7 +165,7 @@ function Field({ label, children, hint }: { label: string; children: ReactNode; 
 
 function effectiveVatRate(before: number, after: number) {
   if (before <= 0 || after < before) return DEFAULT_VAT_RATE;
-  return Number((((after - before) / before) * 100).toFixed(2));
+  return Number((((after - before) / before) * 100).toFixed(3));
 }
 
 function preInvoiceOption(invoice: SavedInvoice): SelectOption {
@@ -192,12 +213,12 @@ export function CommissionInvoicesCard({
   const [afterText, setAfterText] = useState('');
   const [vatRate, setVatRate] = useState(DEFAULT_VAT_RATE);
   const [vatRateText, setVatRateText] = useState(String(DEFAULT_VAT_RATE));
-  const [totalPercentText, setTotalPercentText] = useState(
-    String(DEFAULT_FORM.totalCommissionPercent)
-  );
-  const [companyPercentText, setCompanyPercentText] = useState(
-    String(DEFAULT_FORM.companyCommissionPercent)
-  );
+  const [calculatedCommissionField, setCalculatedCommissionField] =
+    useState<CommissionAmountField>('our');
+  const [commissionAmountsManuallyEdited, setCommissionAmountsManuallyEdited] = useState(false);
+  const [totalCommissionAmountText, setTotalCommissionAmountText] = useState('');
+  const [companyCommissionAmountText, setCompanyCommissionAmountText] = useState('');
+  const [ourCommissionAmountText, setOurCommissionAmountText] = useState('');
   const [amountSource, setAmountSource] = useState<'before' | 'after'>('before');
   const [selectedPreInvoiceId, setSelectedPreInvoiceId] = useState('');
 
@@ -209,15 +230,28 @@ export function CommissionInvoicesCard({
     () => formatTotalsByCurrency(invoices, (item) => item.ourCommissionAmount),
     [invoices]
   );
-  const preview = useMemo(
-    () =>
-      calculateCommissionShares(
-        form.amountBeforeVat,
-        form.totalCommissionPercent,
-        form.companyCommissionPercent
-      ),
-    [form.amountBeforeVat, form.companyCommissionPercent, form.totalCommissionPercent]
+  const commissionAmounts = useMemo<CommissionAmounts>(
+    () => ({
+      total: parseLocalizedAmount(totalCommissionAmountText),
+      company: parseLocalizedAmount(companyCommissionAmountText),
+      our: parseLocalizedAmount(ourCommissionAmountText),
+    }),
+    [companyCommissionAmountText, ourCommissionAmountText, totalCommissionAmountText]
   );
+  const preview = useMemo(() => {
+    const totalPercent = percentageFromAmount(commissionAmounts.total, form.amountBeforeVat);
+    const companyPercent = percentageFromAmount(commissionAmounts.company, form.amountBeforeVat);
+    return {
+      totalAmount: commissionAmounts.total,
+      companyAmount: commissionAmounts.company,
+      ourAmount: commissionAmounts.our,
+      totalPercent,
+      companyPercent,
+      ourPercent: percentageFromAmount(commissionAmounts.our, form.amountBeforeVat),
+      isSplitValid: commissionAmounts.total === commissionAmounts.company + commissionAmounts.our,
+      isWithinBase: commissionAmounts.total <= form.amountBeforeVat,
+    };
+  }, [commissionAmounts, form.amountBeforeVat]);
   const preInvoiceOptions = useMemo(
     () => [
       { value: NO_PREINVOICE, label: 'بدون انتخاب پیش‌فاکتور' },
@@ -262,6 +296,16 @@ export function CommissionInvoicesCard({
       setVatRateText(displayPercent(rate));
       setBeforeText(moneyInput(before));
       setAfterText(moneyInput(after));
+      const initialShares = calculateCommissionShares(
+        before,
+        DEFAULT_FORM.totalCommissionPercent,
+        DEFAULT_FORM.companyCommissionPercent
+      );
+      setTotalCommissionAmountText(moneyInput(initialShares.totalAmount));
+      setCompanyCommissionAmountText(moneyInput(initialShares.companyAmount));
+      setOurCommissionAmountText(moneyInput(initialShares.ourAmount));
+      setCalculatedCommissionField('our');
+      setCommissionAmountsManuallyEdited(false);
       setForm((current) => ({
         ...current,
         performingCompany: invoice.draft.seller.name || current.performingCompany,
@@ -282,8 +326,11 @@ export function CommissionInvoicesCard({
       setAmountSource('before');
       setVatRate(DEFAULT_VAT_RATE);
       setVatRateText(String(DEFAULT_VAT_RATE));
-      setTotalPercentText(String(DEFAULT_FORM.totalCommissionPercent));
-      setCompanyPercentText(String(DEFAULT_FORM.companyCommissionPercent));
+      setCalculatedCommissionField('our');
+      setCommissionAmountsManuallyEdited(false);
+      setTotalCommissionAmountText('');
+      setCompanyCommissionAmountText('');
+      setOurCommissionAmountText('');
       setBeforeText('');
       setAfterText('');
       setForm({ ...DEFAULT_FORM, clientCompany: leadName });
@@ -302,6 +349,8 @@ export function CommissionInvoicesCard({
   const openEdit = (record: CommissionInvoiceRecord) => {
     setEditing(record);
     setSelectedPreInvoiceId('');
+    setCalculatedCommissionField('our');
+    setCommissionAmountsManuallyEdited(true);
     const next = {
       performingCompany: record.performingCompany,
       clientCompany: record.clientCompany,
@@ -311,14 +360,18 @@ export function CommissionInvoicesCard({
       amountAfterVat: Number(record.amountAfterVat),
       totalCommissionPercent: record.totalCommissionPercent,
       companyCommissionPercent: record.companyCommissionPercent,
+      totalCommissionAmount: Number(record.totalCommissionAmount),
+      companyCommissionAmount: Number(record.companyCommissionAmount),
+      ourCommissionAmount: Number(record.ourCommissionAmount),
       notes: record.notes ?? '',
     } satisfies CommissionInvoiceInput;
     const rate = effectiveVatRate(next.amountBeforeVat, next.amountAfterVat);
     setForm(next);
     setVatRate(rate);
     setVatRateText(displayPercent(rate));
-    setTotalPercentText(displayPercent(next.totalCommissionPercent));
-    setCompanyPercentText(displayPercent(next.companyCommissionPercent));
+    setTotalCommissionAmountText(moneyInput(next.totalCommissionAmount));
+    setCompanyCommissionAmountText(moneyInput(next.companyCommissionAmount));
+    setOurCommissionAmountText(moneyInput(next.ourCommissionAmount));
     setBeforeText(moneyInput(next.amountBeforeVat));
     setAfterText(moneyInput(next.amountAfterVat));
     setAmountSource('before');
@@ -375,10 +428,23 @@ export function CommissionInvoicesCard({
     [queryClient]
   );
 
+  const initializeCommissionAmounts = (base: number) => {
+    if (base <= 0) return;
+    const initialShares = calculateCommissionShares(
+      base,
+      DEFAULT_FORM.totalCommissionPercent,
+      DEFAULT_FORM.companyCommissionPercent
+    );
+    setTotalCommissionAmountText(moneyInput(initialShares.totalAmount));
+    setCompanyCommissionAmountText(moneyInput(initialShares.companyAmount));
+    setOurCommissionAmountText(moneyInput(initialShares.ourAmount));
+  };
+
   const updateBeforeAmount = (event: ChangeEvent<HTMLInputElement>) => {
     const raw = formatMoneyInputWhileTyping(event, setBeforeText);
     const before = raw ? parseLocalizedAmount(raw) : 0;
     const after = before > 0 ? Math.round(before * (1 + vatRate / 100)) : 0;
+    if (!commissionAmountsManuallyEdited && before > 0) initializeCommissionAmounts(before);
     setAmountSource('before');
     setAfterText(moneyInput(after));
     setForm((current) => ({ ...current, amountBeforeVat: before, amountAfterVat: after }));
@@ -388,6 +454,7 @@ export function CommissionInvoicesCard({
     const raw = formatMoneyInputWhileTyping(event, setAfterText);
     const after = raw ? parseLocalizedAmount(raw) : 0;
     const before = after > 0 ? Math.round(after / (1 + vatRate / 100)) : 0;
+    if (!commissionAmountsManuallyEdited && before > 0) initializeCommissionAmounts(before);
     setAmountSource('after');
     setBeforeText(moneyInput(before));
     setForm((current) => ({ ...current, amountBeforeVat: before, amountAfterVat: after }));
@@ -397,11 +464,13 @@ export function CommissionInvoicesCard({
     if (amountSource === 'after') {
       const after = form.amountAfterVat;
       const before = after > 0 ? Math.round(after / (1 + nextRate / 100)) : 0;
+      if (!commissionAmountsManuallyEdited && before > 0) initializeCommissionAmounts(before);
       setBeforeText(moneyInput(before));
       setForm((current) => ({ ...current, amountBeforeVat: before }));
     } else {
       const before = form.amountBeforeVat;
       const after = before > 0 ? Math.round(before * (1 + nextRate / 100)) : 0;
+      if (!commissionAmountsManuallyEdited && before > 0) initializeCommissionAmounts(before);
       setAfterText(moneyInput(after));
       setForm((current) => ({ ...current, amountAfterVat: after }));
     }
@@ -421,15 +490,38 @@ export function CommissionInvoicesCard({
     recalculateForVatRate(parsed);
   };
 
-  const updatePercentage = (
-    key: 'totalCommissionPercent' | 'companyCommissionPercent',
-    value: string
+  const setCommissionAmountTexts = (amounts: CommissionAmounts) => {
+    setTotalCommissionAmountText(moneyInput(amounts.total));
+    setCompanyCommissionAmountText(moneyInput(amounts.company));
+    setOurCommissionAmountText(moneyInput(amounts.our));
+  };
+
+  const changeCalculatedCommissionField = (field: string) => {
+    const nextField = field as CommissionAmountField;
+    setCalculatedCommissionField(nextField);
+    setCommissionAmountTexts(resolveCommissionAmounts(commissionAmounts, nextField));
+  };
+
+  const updateCommissionAmount = (
+    key: CommissionAmountField,
+    event: ChangeEvent<HTMLInputElement>
   ) => {
-    const normalized = normalizeDecimalInput(value);
-    if (key === 'totalCommissionPercent') setTotalPercentText(normalized);
-    else setCompanyPercentText(normalized);
-    const parsed = normalized === '' ? 0 : Number(normalized);
-    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 100) updateForm(key, parsed);
+    if (key === calculatedCommissionField) return;
+    setCommissionAmountsManuallyEdited(true);
+
+    const setText =
+      key === 'total'
+        ? setTotalCommissionAmountText
+        : key === 'company'
+          ? setCompanyCommissionAmountText
+          : setOurCommissionAmountText;
+    const raw = formatMoneyInputWhileTyping(event, setText);
+    const amount = raw ? parseLocalizedAmount(raw) : 0;
+    const nextAmounts = resolveCommissionAmounts(
+      { ...commissionAmounts, [key]: amount },
+      calculatedCommissionField
+    );
+    setCommissionAmountTexts(nextAmounts);
   };
 
   const handleSelectPreInvoice = (value: string) => {
@@ -451,19 +543,30 @@ export function CommissionInvoicesCard({
       toast.error('مبلغ فاکتور قبل و بعد از ارزش افزوده باید بیشتر از صفر باشد.');
       return;
     }
-    if (!Number.isFinite(form.totalCommissionPercent) || form.totalCommissionPercent <= 0) {
-      toast.error('درصد کل کمیسیون باید عددی بیشتر از صفر باشد.');
+    if (preview.totalAmount <= 0) {
+      toast.error('مبلغ کل کمیسیون باید بیشتر از صفر باشد.');
       return;
     }
-    if (form.companyCommissionPercent > form.totalCommissionPercent) {
-      toast.error('درصد سهم شرکت نمی‌تواند بیشتر از درصد کل باشد.');
+    if (!preview.isSplitValid) {
+      toast.error('مجموع کمیسیون باید دقیقاً برابر مجموع سهم شرکت و سهم ما باشد. دو مبلغ ورودی را بررسی کن.');
+      return;
+    }
+    if (!preview.isWithinBase) {
+      toast.error('مجموع کمیسیون نمی‌تواند از مبلغ پایه فاکتور بیشتر باشد.');
       return;
     }
     if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 100) {
       toast.error('نرخ ارزش افزوده باید بین صفر تا ۱۰۰ درصد باشد.');
       return;
     }
-    saveMutation.mutate(form);
+    saveMutation.mutate({
+      ...form,
+      totalCommissionPercent: preview.totalPercent,
+      companyCommissionPercent: preview.companyPercent,
+      totalCommissionAmount: preview.totalAmount,
+      companyCommissionAmount: preview.companyAmount,
+      ourCommissionAmount: preview.ourAmount,
+    });
   };
 
   return (
@@ -750,6 +853,10 @@ export function CommissionInvoicesCard({
                       placeholder="10,000,000,000"
                       autoComplete="off"
                     />
+                    <AmountInWords
+                      amount={form.amountBeforeVat}
+                      currency={form.currency === 'TOMAN' ? 'تومان' : 'ریال'}
+                    />
                   </Field>
                   <Field
                     label={`مبلغ کل با ارزش افزوده (${form.currency === 'TOMAN' ? 'تومان' : 'ریال'}) *`}
@@ -763,6 +870,10 @@ export function CommissionInvoicesCard({
                       placeholder="11,000,000,000"
                       autoComplete="off"
                     />
+                    <AmountInWords
+                      amount={form.amountAfterVat}
+                      currency={form.currency === 'TOMAN' ? 'تومان' : 'ریال'}
+                    />
                   </Field>
                 </div>
               </section>
@@ -772,96 +883,165 @@ export function CommissionInvoicesCard({
                   <div>
                     <h3 className="text-sm font-bold">تقسیم کمیسیون</h3>
                     <p className="text-muted-foreground mt-1 text-[11px]">
-                      سهم ما از تفاضل درصد کل و سهم شرکت محاسبه می‌شود.
+                      مبلغ‌ها مبنای اصلی هستند؛ دو مبلغ را وارد کن تا مبلغ سوم و درصدهای هر سه بخش خودکار محاسبه شوند.
                     </p>
                   </div>
                   <span className="bg-muted text-muted-foreground rounded-full px-2.5 py-1 text-[10px] font-semibold">
                     ۳
                   </span>
                 </div>
+                <div className="mb-4 grid gap-2 sm:grid-cols-[minmax(0,240px)_1fr] sm:items-end">
+                  <Field label="مقدار قابل محاسبه">
+                    <Select
+                      value={calculatedCommissionField}
+                      onChange={changeCalculatedCommissionField}
+                      ariaLabel="انتخاب مبلغی که خودکار محاسبه شود"
+                      options={[
+                        { value: 'total', label: 'مجموع کل کمیسیون' },
+                        { value: 'company', label: 'سهم شرکت' },
+                        { value: 'our', label: 'سهم ما' },
+                      ]}
+                    />
+                  </Field>
+                  <p className="text-muted-foreground text-[11px] leading-5">
+                    دو مبلغ را وارد کن؛ مبلغ سوم به‌صورت خودکار از جمع یا تفاضل آن‌ها محاسبه می‌شود. درصدها فقط از روی مبلغ هر سهم و مبلغ پایه فاکتور محاسبه می‌شوند.
+                  </p>
+                </div>
                 <div className="grid gap-4 sm:grid-cols-3">
-                  <Field label="درصد کل کمیسیون *">
+                  <Field label="درصد کل کمیسیون">
                     <div className="relative">
                       <Input
                         type="text"
                         inputMode="decimal"
                         dir="ltr"
-                        value={totalPercentText}
-                        onChange={(event) =>
-                          updatePercentage('totalCommissionPercent', event.target.value)
-                        }
-                        onBlur={() =>
-                          setTotalPercentText(displayPercent(form.totalCommissionPercent))
-                        }
-                        className="pl-9"
+                        value={displayCommissionPercent(preview.totalPercent)}
+                        readOnly
+                        aria-label="درصد کل کمیسیون محاسبه‌شده"
+                        className="pl-9 bg-muted/40"
                       />
-                      <span className="text-muted-foreground absolute top-1/2 left-3 -translate-y-1/2">
-                        ٪
-                      </span>
+                      <span className="text-muted-foreground absolute top-1/2 left-3 -translate-y-1/2">٪</span>
                     </div>
                   </Field>
-                  <Field label="درصد سهم شرکت *" hint="پیش‌فرض ۱٫۲٪ است و قابل تغییر است.">
+                  <Field label="درصد سهم شرکت">
                     <div className="relative">
                       <Input
                         type="text"
                         inputMode="decimal"
                         dir="ltr"
-                        value={companyPercentText}
-                        onChange={(event) =>
-                          updatePercentage('companyCommissionPercent', event.target.value)
-                        }
-                        onBlur={() =>
-                          setCompanyPercentText(displayPercent(form.companyCommissionPercent))
-                        }
-                        className="pl-9"
+                        value={displayCommissionPercent(preview.companyPercent)}
+                        readOnly
+                        aria-label="درصد سهم شرکت محاسبه‌شده"
+                        className="pl-9 bg-muted/40"
                       />
-                      <span className="text-muted-foreground absolute top-1/2 left-3 -translate-y-1/2">
-                        ٪
-                      </span>
+                      <span className="text-muted-foreground absolute top-1/2 left-3 -translate-y-1/2">٪</span>
                     </div>
                   </Field>
                   <Field label="درصد سهم ما">
-                    <div
-                      className="bg-muted/40 flex h-8 items-center rounded-lg border px-3 text-sm font-bold tabular-nums"
-                      dir="ltr"
-                    >
-                      {Math.max(
-                        0,
-                        form.totalCommissionPercent - form.companyCommissionPercent
-                      ).toLocaleString('fa-IR')}
-                      ٪
+                    <div className="relative">
+                      <Input
+                        type="text"
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={displayCommissionPercent(preview.ourPercent)}
+                        readOnly
+                        aria-label="درصد سهم ما محاسبه‌شده"
+                        className="pl-9 bg-muted/40"
+                      />
+                      <span className="text-muted-foreground absolute top-1/2 left-3 -translate-y-1/2">٪</span>
                     </div>
                   </Field>
                 </div>
                 <div className="mt-4 grid gap-2 sm:grid-cols-3">
-                  <div className="bg-muted/50 rounded-lg p-3">
+                  <div className="bg-muted/50 min-w-0 rounded-lg p-3">
                     <p className="text-muted-foreground text-[10px]">
-                      مجموع کمیسیون ({form.totalCommissionPercent.toLocaleString('fa-IR')}٪)
+                      مبلغ کل کمیسیون ({displayCommissionPercent(preview.totalPercent)}٪)
                     </p>
-                    <p className="mt-1 text-sm font-extrabold tabular-nums">
-                      {formatCommissionAmount(preview.totalAmount, form.currency)}
+                    <Input
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={totalCommissionAmountText}
+                      onChange={(event) => updateCommissionAmount('total', event)}
+                      onBlur={() =>
+                        setTotalCommissionAmountText(moneyInput(preview.totalAmount))
+                      }
+                      disabled={form.amountBeforeVat <= 0 || calculatedCommissionField === 'total'}
+                      placeholder="مبلغ کمیسیون"
+                      autoComplete="off"
+                      aria-label="مبلغ کل کمیسیون"
+                      className="mt-2 text-sm font-extrabold tabular-nums"
+                    />
+                    <p className="text-muted-foreground mt-1 text-[10px]">
+                      {form.currency === 'TOMAN' ? 'تومان' : 'ریال'}
                     </p>
+                    <AmountInWords
+                      amount={preview.totalAmount}
+                      currency={form.currency === 'TOMAN' ? 'تومان' : 'ریال'}
+                      className="text-[9px]"
+                    />
                   </div>
-                  <div className="rounded-lg bg-amber-500/10 p-3">
+                  <div className="min-w-0 rounded-lg bg-amber-500/10 p-3">
                     <p className="text-muted-foreground text-[10px]">
-                      سهم شرکت ({form.companyCommissionPercent.toLocaleString('fa-IR')}٪)
+                      مبلغ سهم شرکت ({displayCommissionPercent(preview.companyPercent)}٪)
                     </p>
-                    <p className="mt-1 text-sm font-extrabold tabular-nums">
-                      {formatCommissionAmount(preview.companyAmount, form.currency)}
+                    <Input
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={companyCommissionAmountText}
+                      onChange={(event) => updateCommissionAmount('company', event)}
+                      onBlur={() =>
+                        setCompanyCommissionAmountText(moneyInput(preview.companyAmount))
+                      }
+                      disabled={form.amountBeforeVat <= 0 || calculatedCommissionField === 'company'}
+                      placeholder="مبلغ سهم شرکت"
+                      autoComplete="off"
+                      aria-label="مبلغ سهم شرکت"
+                      className="mt-2 text-sm font-extrabold tabular-nums"
+                    />
+                    <p className="text-muted-foreground mt-1 text-[10px]">
+                      {form.currency === 'TOMAN' ? 'تومان' : 'ریال'}
                     </p>
+                    <AmountInWords
+                      amount={preview.companyAmount}
+                      currency={form.currency === 'TOMAN' ? 'تومان' : 'ریال'}
+                      className="text-[9px]"
+                    />
                   </div>
-                  <div className="bg-primary/10 rounded-lg p-3">
+                  <div className="bg-primary/10 min-w-0 rounded-lg p-3">
                     <p className="text-muted-foreground text-[10px]">
-                      سهم ما ({preview.ourPercent.toLocaleString('fa-IR')}٪)
+                      مبلغ سهم ما ({displayCommissionPercent(preview.ourPercent)}٪)
                     </p>
-                    <p className="text-primary mt-1 text-sm font-extrabold tabular-nums">
-                      {formatCommissionAmount(preview.ourAmount, form.currency)}
+                    <Input
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={ourCommissionAmountText}
+                      onChange={(event) => updateCommissionAmount('our', event)}
+                      onBlur={() =>
+                        setOurCommissionAmountText(moneyInput(preview.ourAmount))
+                      }
+                      disabled={form.amountBeforeVat <= 0 || calculatedCommissionField === 'our'}
+                      placeholder="مبلغ سهم ما"
+                      autoComplete="off"
+                      aria-label="مبلغ سهم ما"
+                      className="mt-2 text-primary text-sm font-extrabold tabular-nums"
+                    />
+                    <p className="text-muted-foreground mt-1 text-[10px]">
+                      {form.currency === 'TOMAN' ? 'تومان' : 'ریال'}
                     </p>
+                    <AmountInWords
+                      amount={preview.ourAmount}
+                      currency={form.currency === 'TOMAN' ? 'تومان' : 'ریال'}
+                      className="text-[9px]"
+                    />
                   </div>
                 </div>
-                {form.companyCommissionPercent > form.totalCommissionPercent ? (
+                {!preview.isSplitValid || !preview.isWithinBase ? (
                   <p className="bg-destructive/5 text-destructive mt-3 rounded-lg px-3 py-2 text-xs">
-                    درصد سهم شرکت نمی‌تواند بیشتر از درصد کل باشد.
+                    {!preview.isSplitValid
+                      ? 'مجموع کمیسیون باید دقیقاً برابر مجموع سهم شرکت و سهم ما باشد.'
+                      : 'مجموع کمیسیون نمی‌تواند از مبلغ پایه فاکتور بیشتر شود.'}
                   </p>
                 ) : null}
               </section>

@@ -150,9 +150,10 @@ export function InvoiceEditor({ invoiceId }: InvoiceEditorProps) {
 
   const totals = useMemo(() => calculateInvoiceTotals(draft), [draft]);
   const amountInWords = useMemo(() => {
-    const roundedTotal = Math.round(totals.total);
-    return Number.isSafeInteger(roundedTotal) && roundedTotal >= 0
-      ? numberToPersianWords(roundedTotal)
+    // Invoice figures stay in Rial; only their written representation is converted to Toman.
+    const roundedTomanTotal = Math.round(totals.total / 10);
+    return Number.isSafeInteger(roundedTomanTotal) && roundedTomanTotal >= 0
+      ? numberToPersianWords(roundedTomanTotal, 'تومان')
       : 'مبلغ از محدوده قابل محاسبه بیشتر است';
   }, [totals.total]);
 

@@ -17,6 +17,28 @@ export function formatCommissionAmount(
   return `${Math.round(number).toLocaleString('fa-IR')} ${currency === 'TOMAN' ? 'تومان' : 'ریال'}`;
 }
 
+
+export type CommissionAmountField = 'total' | 'company' | 'our';
+export type CommissionAmounts = { total: number; company: number; our: number };
+
+export function resolveCommissionAmounts(
+  amounts: CommissionAmounts,
+  calculatedField: CommissionAmountField
+): CommissionAmounts {
+  if (calculatedField === 'total') {
+    return { ...amounts, total: amounts.company + amounts.our };
+  }
+  if (calculatedField === 'company') {
+    return { ...amounts, company: Math.max(0, amounts.total - amounts.our) };
+  }
+  return { ...amounts, our: Math.max(0, amounts.total - amounts.company) };
+}
+
+export function percentageFromAmount(amount: number, base: number) {
+  if (base <= 0 || amount <= 0) return 0;
+  return Number(((amount / base) * 100).toFixed(3));
+}
+
 export function calculateCommissionShares(
   amountBeforeVat: number,
   totalPercent: number,

@@ -7,7 +7,6 @@ export const dynamic = 'force-dynamic';
 const db = prisma;
 type Context = { params: Promise<{ id: string }> };
 const decimal = (value: number) => new Prisma.Decimal(String(value));
-const round = (value: Prisma.Decimal) => value.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
 
 function serialize(row: any) {
   return {
@@ -47,10 +46,14 @@ export async function PATCH(request: Request, { params }: Context) {
       );
     const input = parsed.data;
     const base = decimal(input.amountBeforeVat);
-    const totalCommissionAmount = round(base.mul(decimal(input.totalCommissionPercent)).div(100));
-    const companyCommissionAmount = round(
-      base.mul(decimal(input.companyCommissionPercent)).div(100)
-    );
+    const totalCommissionAmount = decimal(input.totalCommissionAmount);
+    const companyCommissionAmount = decimal(input.companyCommissionAmount);
+    const ourCommissionAmount = decimal(input.ourCommissionAmount);
+    const toRate = (amount: Prisma.Decimal) =>
+      amount.mul(100).div(base).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP);
+    const totalRate = toRate(totalCommissionAmount);
+    const companyRate = toRate(companyCommissionAmount);
+    const ourRate = totalRate.minus(companyRate);
     const row = await db.commissionInvoice.update({
       where: { id },
       data: {
@@ -60,14 +63,12 @@ export async function PATCH(request: Request, { params }: Context) {
         currency: input.currency,
         amountBeforeVat: base,
         amountAfterVat: decimal(input.amountAfterVat),
-        totalCommissionPercent: decimal(input.totalCommissionPercent),
-        companyCommissionPercent: decimal(input.companyCommissionPercent),
-        ourCommissionPercent: decimal(
-          input.totalCommissionPercent - input.companyCommissionPercent
-        ),
+        totalCommissionPercent: totalRate,
+        companyCommissionPercent: companyRate,
+        ourCommissionPercent: ourRate,
         totalCommissionAmount,
         companyCommissionAmount,
-        ourCommissionAmount: totalCommissionAmount.minus(companyCommissionAmount),
+        ourCommissionAmount,
         notes: input.notes || null,
       },
     });

@@ -70,7 +70,7 @@ export function SummaryCard({ totals, itemCount, amountInWords }: SummaryCardPro
         </div>
         <div className="relative mt-4 rounded-xl border border-white/10 bg-white/[0.07] px-3 py-2.5 text-[10px] leading-6 text-slate-200/85">
           <span className="mb-1 block text-[9px] font-bold text-cyan-100/70">مبلغ به حروف</span>
-          {amountInWords} ریال
+          {amountInWords}
         </div>
       </div>
 
