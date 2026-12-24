@@ -1,36 +1,68 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CRM
 
-## Getting Started
+سامانه‌ی مدیریت ارتباط با مشتری (CRM) بر پایه‌ی Next.js، TypeScript، Prisma و PostgreSQL.
 
-First, run the development server:
+## ابزارهای موردنیاز
+
+- Node.js نسخه‌ی ۲۰٫۹ یا بالاتر
+- pnpm نسخه‌ی `12.30.1` (نسخه در `package.json` ثابت شده است)
+- PostgreSQL و متغیرهای محیطی موردنیاز پروژه
+
+این مخزن فقط از **pnpm** برای نصب وابستگی‌ها و اجرای اسکریپت‌ها استفاده می‌کند. فایل `package-lock.json` عمداً نگهداری نمی‌شود؛ مرجع قطعی وابستگی‌ها `pnpm-lock.yaml` است.
+
+## راه‌اندازی
+
+ابتدا pnpm را روی سیستم فعال/نصب کن و سپس در ریشه‌ی پروژه اجرا کن:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+در اولین نصب با pnpm 12.30.1 ممکن است اطلاعات نسخه‌ی package manager به ابتدای `pnpm-lock.yaml` اضافه شود؛ در صورت تغییر، lockfile به‌روزشده را نگه دار و همراه کد ثبت کن. در CI و نصب‌های تکرارپذیر پس از ثبت lockfile از این دستور استفاده کن:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+pnpm install --frozen-lockfile
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+فایل `.env.example` فقط الگوی نام متغیرها را دارد. آن را فقط در صورتی به `.env` کپی کن که فایل `.env` واقعی خودت را از قبل نداری؛ مقادیر واقعی اتصال دیتابیس و کلیدهای API را در فایل محلی خودت قرار بده. فایل `.env` و پشتیبان دیتابیس نباید در ZIP، Git یا مخزن عمومی قرار بگیرند.
 
-## Learn More
+## اجرای توسعه
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+pnpm dev
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+برنامه به‌صورت پیش‌فرض در [http://localhost:3000](http://localhost:3000) اجرا می‌شود.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## فرمان‌های اصلی
 
-## Deploy on Vercel
+```bash
+pnpm build
+pnpm start
+pnpm lint
+pnpm format
+pnpm format:check
+pnpm test:commission
+pnpm fonts:install
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## دیتابیس و Prisma
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+پیش از هر Migration روی دیتابیس اصلی، حتماً نسخه‌ی پشتیبان بگیر و مطمئن شو `DATABASE_URL` به دیتابیس موردنظر اشاره می‌کند. برای نمونه:
+
+```bash
+pg_dump "$DATABASE_URL" -Fc -f crm-backup.dump
+```
+
+برای اعمال Migrationهای ثبت‌شده و تولید Prisma Client:
+
+```bash
+pnpm db:migrate:deploy
+pnpm db:generate
+```
+
+`pnpm db:migrate` برای ساخت Migration در محیط توسعه است. از `pnpm db:push` برای اعمال تغییرات روی دیتابیس اصلی استفاده نکن؛ تغییرات ساختاری باید از مسیر Migration بررسی‌شده اعمال شوند.
+
+## ماژول پیش‌فاکتور
+
+جزئیات ساختار داده، انتقال اطلاعات قدیمی مرورگر و ارتباط این ماژول با CRM در فایل `PREINVOICE_MODULE.md` توضیح داده شده است.

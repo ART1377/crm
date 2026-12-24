@@ -25,6 +25,8 @@ model Lead {
   
   activities     Activity[]
   tasks          Task[]
+  preInvoices    PreInvoice[]
+  commissionInvoices CommissionInvoice[]
   channels       String    @default("") // comma-separated: "WHATSAPP,SMS,CALL"
 
   contactSaved  Boolean   @default(false)
@@ -127,4 +129,132 @@ model AvvalSearchHistory {
 
   @@unique([slug, industry])
   @@index([lastSearchedAt])
+}
+
+
+// Pre-invoice module: dedicated tables, isolated from existing CRM records.
+model PreInvoice {
+  id                 String   @id @default(cuid())
+  invoiceNumber      String   @default("")
+  issueDate          String
+  customerName       String
+  sellerName         String   @default("")
+  buyerName          String   @default("")
+  sellerNationalId   String   @default("")
+  buyerNationalId    String   @default("")
+  color              String   @default("#2563eb")
+  outputTemplate     String   @default("original")
+  draft              Json
+  grossAmount        Decimal  @default(0) @db.Decimal(20, 0)
+  discountAmount     Decimal  @default(0) @db.Decimal(20, 0)
+  netAmount          Decimal  @default(0) @db.Decimal(20, 0)
+  taxAmount          Decimal  @default(0) @db.Decimal(20, 0)
+  totalAmount        Decimal  @default(0) @db.Decimal(20, 0)
+  leadId             String?
+  lead               Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  items              PreInvoiceItem[]
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([leadId])
+  @@index([invoiceNumber])
+  @@index([issueDate])
+  @@index([customerName])
+  @@index([buyerNationalId])
+}
+
+model PreInvoiceItem {
+  id              String      @id @default(cuid())
+  preInvoiceId    String
+  preInvoice      PreInvoice  @relation(fields: [preInvoiceId], references: [id], onDelete: Cascade)
+  sourceItemId    String
+  sortOrder       Int         @default(0)
+  code            String      @default("")
+  description     String
+  quantity        Decimal     @db.Decimal(14, 3)
+  unit            String      @default("")
+  unitPrice       Decimal     @db.Decimal(20, 0)
+  discount        Decimal     @default(0) @db.Decimal(20, 0)
+
+  @@unique([preInvoiceId, sourceItemId])
+  @@index([preInvoiceId, sortOrder])
+  @@index([code])
+}
+
+model PreInvoiceCompany {
+  id              String   @id
+  role            String   @default("both")
+  name            String
+  nationalId      String   @default("")
+  economicNumber  String   @default("")
+  normalizedKey   String   @default("")
+  details         Json
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([name])
+  @@index([nationalId])
+  @@index([normalizedKey])
+}
+
+model PreInvoiceProduct {
+  id        String   @id
+  title     String
+  code      String   @default("")
+  unit      String   @default("")
+  kind      String   @default("goods")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([title])
+  @@index([code])
+}
+
+model PreInvoiceUnit {
+  id              String   @id
+  value           String
+  normalizedValue String   @unique
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model PreInvoiceTemplate {
+  id             String   @id
+  name           String
+  normalizedName String
+  draft          Json
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([name])
+  @@index([normalizedName])
+}
+
+// Commission records entered against CRM leads. The linked lead is optional
+// on purpose so a deleted lead never destroys historical financial records.
+model CommissionInvoice {
+  id                       String   @id @default(cuid())
+  leadId                   String?
+  lead                     Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  leadBusinessName         String
+  performingCompany        String
+  clientCompany            String
+  invoiceDate              String   @default("")
+  currency                 String   @default("TOMAN")
+  amountBeforeVat          Decimal  @db.Decimal(20, 0)
+  amountAfterVat           Decimal  @db.Decimal(20, 0)
+  totalCommissionPercent   Decimal  @db.Decimal(8, 4)
+  companyCommissionPercent Decimal  @default(1.2) @db.Decimal(8, 4)
+  ourCommissionPercent     Decimal  @db.Decimal(8, 4)
+  totalCommissionAmount    Decimal  @db.Decimal(20, 0)
+  companyCommissionAmount  Decimal  @db.Decimal(20, 0)
+  ourCommissionAmount     Decimal  @db.Decimal(20, 0)
+  notes                    String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  @@index([leadId])
+  @@index([createdAt])
+  @@index([performingCompany])
+  @@index([clientCompany])
 }

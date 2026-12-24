@@ -8,4 +8,9 @@ export const ROUTES = {
   tasks: '/tasks',
   templates: '/templates',
   settings: '/settings',
+  preInvoices: {
+    create: '/pre-invoices',
+    list: '/pre-invoices/invoices',
+    masterData: '/pre-invoices/master-data',
+  },
 } as const;

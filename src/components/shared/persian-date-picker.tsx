@@ -1,13 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
 import 'react-day-picker/style.css';
 
 import { DayPicker, faIR } from '@daypicker/persian';
 import { Calendar } from 'lucide-react';
+import { useState, type CSSProperties } from 'react';
 
 import { Button } from '@/components/ui/button';
-
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
 interface PersianDatePickerProps {
@@ -17,6 +17,14 @@ interface PersianDatePickerProps {
   className?: string;
 }
 
+function parseLocalDate(value: string): Date | undefined {
+  if (!value) return undefined;
+  const [year, month, day] = value.split('-').map(Number);
+  if (!year || !month || !day) return undefined;
+  const date = new Date(year, month - 1, day);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
 export function PersianDatePicker({
   value,
   onChange,
@@ -24,62 +32,50 @@ export function PersianDatePicker({
   className,
 }: PersianDatePickerProps) {
   const [open, setOpen] = useState(false);
-  const wrapperRef = useRef<HTMLDivElement>(null);
+  const selected = parseLocalDate(value);
+  const displayValue = selected?.toLocaleDateString('fa-IR') ?? '';
 
-  const selected = value
-    ? (() => {
-        const [y, m, d] = value.split('-').map(Number);
-        return new Date(y, m - 1, d); // month is 0-indexed
-      })()
-    : undefined;
-
-  const displayValue = value ? new Date(value).toLocaleDateString('fa-IR') : '';
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    }
-    if (open) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [open]);
-
-  const handleSelect = useCallback(
-    (date: Date | undefined) => {
-      if (date) {
-        // Use local date components to avoid timezone issues
-        const yyyy = date.getFullYear();
-        const mm = String(date.getMonth() + 1).padStart(2, '0');
-        const dd = String(date.getDate()).padStart(2, '0');
-        onChange(`${yyyy}-${mm}-${dd}`);
-      } else {
-        onChange('');
-      }
+  const handleSelect = (date: Date | undefined) => {
+    if (!date) {
+      onChange('');
       setOpen(false);
-    },
-    [onChange]
-  );
+      return;
+    }
+
+    // Use local date components; parsing/formatting ISO dates through UTC can shift a day.
+    const yyyy = date.getFullYear();
+    const mm = String(date.getMonth() + 1).padStart(2, '0');
+    const dd = String(date.getDate()).padStart(2, '0');
+    onChange(`${yyyy}-${mm}-${dd}`);
+    setOpen(false);
+  };
 
   return (
-    <div ref={wrapperRef} className={cn('relative', className)}>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => setOpen((prev) => !prev)}
-        className={cn(
-          'h-8 w-full justify-start px-3 text-right text-xs font-normal',
-          !value && 'text-muted-foreground'
-        )}
-      >
-        <Calendar className="ml-2 h-4 w-4 shrink-0" />
-        {displayValue || placeholder}
-      </Button>
-
-      {open && (
-        <div className="bg-popover absolute z-50 mt-2 rounded-xl border p-3 shadow-lg">
+    <div className={cn('w-full min-w-0', className)}>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            className={cn(
+              'h-8 w-full justify-start px-3 text-right text-xs font-normal',
+              !value && 'text-muted-foreground'
+            )}
+          >
+            <Calendar className="ml-2 h-4 w-4 shrink-0" />
+            {displayValue || placeholder}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          side="bottom"
+          sideOffset={6}
+          collisionPadding={12}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          className="invoice-calendar z-[70] w-auto min-w-0 p-3"
+        >
           <DayPicker
             locale={faIR}
             mode="single"
@@ -103,11 +99,11 @@ export function PersianDatePicker({
                 '--rdp-accent-color': 'hsl(var(--primary))',
                 '--rdp-accent-background-color': 'hsl(var(--primary) / 0.9)',
                 '--rdp-day-radius': '8px',
-              } as React.CSSProperties
+              } as CSSProperties
             }
           />
-        </div>
-      )}
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }

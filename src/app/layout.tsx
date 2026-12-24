@@ -1,9 +1,9 @@
 // src/app/layout.tsx
-import { Toaster } from 'react-hot-toast';
 
 import type { Metadata } from 'next';
 
 import { QueryProvider } from '@/providers/query-provider';
+import { ToastProvider } from '@/providers/toast-provider';
 
 import { Navbar } from '@/components/layout/navbar';
 
@@ -27,7 +27,7 @@ export default function RootLayout({
             <Navbar />
             <main className="flex-1 overflow-hidden">{children}</main>{' '}
           </div>
-          <Toaster position="top-center" reverseOrder={false} />
+          <ToastProvider />
         </QueryProvider>
       </body>
     </html>

@@ -1,0 +1,10 @@
+# This repository is a single-package pnpm workspace.
+# Explicitly allow only dependencies whose install scripts are required.
+allowBuilds:
+  '@prisma/client': true
+  '@prisma/engines': true
+  esbuild: true
+  fsevents: true
+  prisma: true
+  sharp: true
+  unrs-resolver: true

@@ -14,6 +14,7 @@ import {
   MapPin,
   Menu,
   MessageSquare,
+  ReceiptText,
   Settings,
   Sparkles,
   Users,
@@ -29,6 +30,7 @@ const navigation = [
   { name: 'سرنخ‌ها', href: '/leads', icon: Users, exact: true },
   { name: 'انبار سرنخ‌ها', href: '/leads/staged', icon: Archive, exact: true }, // ✅ جدید
   { name: 'تسک‌ها', href: '/tasks', icon: CheckSquare, exact: true },
+  { name: 'پیش‌فاکتورها', href: '/pre-invoices', icon: ReceiptText, exact: false },
   { name: 'قالب‌های پیام', href: '/templates', icon: MessageSquare, exact: true },
   { name: 'جستجوی Maps', href: '/leads/import', icon: MapPin, exact: false },
   { name: 'تنظیمات', href: '/settings', icon: Settings, exact: true },

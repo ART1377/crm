@@ -19,6 +19,10 @@ export async function GET(request: NextRequest) {
     let skip = (page - 1) * limit;
     const sortBy = (searchParams.get('sortBy') as string) || 'createdAt';
     const sortOrder = (searchParams.get('sortOrder') as string) || 'desc';
+    // Opt-in deterministic ordering for consumers that walk every page.
+    // A unique tie-breaker prevents records with equal sort values from
+    // appearing on multiple pages (or being skipped) between requests.
+    const stablePagination = searchParams.get('stablePagination') === '1';
     const dateFrom = searchParams.get('dateFrom');
     const dateTo = searchParams.get('dateTo');
 
@@ -82,11 +86,12 @@ export async function GET(request: NextRequest) {
     const allowedSortFields = ['createdAt', 'businessName', 'status', 'industry'];
     const safeSortBy = allowedSortFields.includes(sortBy) ? sortBy : 'createdAt';
     const safeSortOrder = sortOrder === 'asc' ? 'asc' : 'desc';
-
     const [leads, total] = await Promise.all([
       prisma.lead.findMany({
         where,
-        orderBy: { [safeSortBy]: safeSortOrder },
+        orderBy: stablePagination
+          ? [{ [safeSortBy]: safeSortOrder }, { id: 'asc' }]
+          : { [safeSortBy]: safeSortOrder },
         skip,
         take: limit,
         select: {
