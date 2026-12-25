@@ -315,7 +315,11 @@ export function SavedInvoicesPage() {
           item.id === invoice.id ? { ...item, isConvertedToInvoice: nextStatus } : item
         )
       );
-      toast.success(nextStatus ? 'این پیش‌فاکتور به‌عنوان فاکتور‌شده علامت خورد.' : 'وضعیت سند به پیش‌فاکتور برگشت.');
+      toast.success(
+        nextStatus
+          ? 'این پیش‌فاکتور به‌عنوان فاکتور‌شده علامت خورد.'
+          : 'وضعیت سند به پیش‌فاکتور برگشت.'
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'تغییر وضعیت سند انجام نشد.');
     }
@@ -708,7 +712,9 @@ function SavedInvoiceCard({
           onClick={onToggleConverted}
         >
           {invoice.isConvertedToInvoice ? <Undo2 size={14} /> : <CheckCircle2 size={14} />}
-          {invoice.isConvertedToInvoice ? 'بازگرداندن به پیش‌فاکتور' : 'علامت‌گذاری به‌عنوان فاکتور شده'}
+          {invoice.isConvertedToInvoice
+            ? 'بازگرداندن به پیش‌فاکتور'
+            : 'علامت‌گذاری به‌عنوان فاکتور شده'}
         </Button>
         <div className="grid grid-cols-2 gap-2">
           <Button type="button" onClick={onEdit}>

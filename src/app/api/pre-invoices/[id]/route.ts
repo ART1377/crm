@@ -48,7 +48,6 @@ export async function PUT(request: Request, { params }: Context) {
   }
 }
 
-
 export async function PATCH(request: Request, { params }: Context) {
   try {
     const { id } = await params;

@@ -50,11 +50,7 @@ function normalizeUnitValue(value: string): string {
     .replace(/\p{M}/gu, '');
 }
 
-function invoiceData(
-  invoice: SavedInvoice,
-  leadId?: string | null,
-  isConvertedToInvoice = false
-) {
+function invoiceData(invoice: SavedInvoice, leadId?: string | null, isConvertedToInvoice = false) {
   const parsed = invoiceDraftSchema.safeParse(invoice.draft);
   if (!parsed.success)
     throw new Error(parsed.error.issues[0]?.message ?? 'ساختار پیش‌فاکتور معتبر نیست.');
