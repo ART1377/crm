@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  CheckCircle2,
   ExternalLink,
   FilePlus2,
   FileSpreadsheet,
@@ -10,12 +11,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 
 import { DeleteConfirmDialog } from '@/components/shared/delete-dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { sortByJalaliIssueDate } from '@/features/leads/utils/issue-date-sorting';
 import { preInvoiceDataClient } from '@/features/preinvoice/api/collections-client';
 import { downloadInvoice } from '@/features/preinvoice/api/export-client';
 import type { ExportFormat, SavedInvoice } from '@/features/preinvoice/types/preinvoice';
@@ -46,6 +48,16 @@ export function LinkedPreInvoicesCard({
     queryKey: ['lead-pre-invoices', leadId],
     queryFn: () => preInvoiceDataClient.invoices.byLead(leadId),
   });
+
+  const sortedInvoices = useMemo(
+    () =>
+      sortByJalaliIssueDate(
+        invoices,
+        (invoice) => invoice.draft.issueDate,
+        (invoice) => invoice.createdAt
+      ),
+    [invoices]
+  );
 
   const exportInvoice = async (invoice: SavedInvoice, format: ExportFormat) => {
     if (exportingKey) return;
@@ -91,7 +103,7 @@ export function LinkedPreInvoicesCard({
           <div>
             <CardTitle>پیش‌فاکتورهای مرتبط</CardTitle>
             <p className="text-muted-foreground mt-1 text-xs">
-              پیش‌فاکتورهای ذخیره‌شده برای {leadName}
+              پیش‌فاکتورهای ذخیره‌شده برای {leadName} · جدیدترین تاریخ صدور در ابتدا
             </p>
           </div>
         </div>
@@ -110,19 +122,31 @@ export function LinkedPreInvoicesCard({
           </p>
         ) : invoices.length ? (
           <div className="space-y-2">
-            {invoices.map((invoice: SavedInvoice) => {
+            {sortedInvoices.map((invoice: SavedInvoice) => {
               const totals = calculateInvoiceTotals(invoice.draft);
               return (
                 <div
                   key={invoice.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 ${
+                    invoice.isConvertedToInvoice
+                      ? 'border-emerald-500/30 bg-emerald-500/[0.025]'
+                      : ''
+                  }`}
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-bold">
-                      {invoice.draft.invoiceNumber
-                        ? `پیش‌فاکتور ${invoice.draft.invoiceNumber}`
-                        : invoice.customerName}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-sm font-bold">{invoice.customerName}</p>
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold ${
+                          invoice.isConvertedToInvoice
+                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                            : 'bg-sky-500/10 text-sky-700 dark:text-sky-400'
+                        }`}
+                      >
+                        {invoice.isConvertedToInvoice ? <CheckCircle2 className="size-3" /> : null}
+                        {invoice.isConvertedToInvoice ? 'تبدیل‌شده به فاکتور' : 'پیش‌فاکتور'}
+                      </span>
+                    </div>
                     <p className="text-muted-foreground mt-1 text-[11px]">
                       {invoice.draft.issueDate} · خریدار: {invoice.draft.buyer.name || 'ثبت نشده'}
                     </p>

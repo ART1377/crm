@@ -49,6 +49,7 @@ import {
 } from '@/features/preinvoice/utils/persian-date';
 
 import { commissionInvoicesService } from '@/features/leads/api/commission-invoices.api';
+import { sortByJalaliIssueDate } from '@/features/leads/utils/issue-date-sorting';
 import type {
   CommissionInvoiceInput,
   CommissionInvoiceRecord,
@@ -252,10 +253,23 @@ export function CommissionInvoicesCard({
       isWithinBase: commissionAmounts.total <= form.amountBeforeVat,
     };
   }, [commissionAmounts, form.amountBeforeVat]);
+  const sortedInvoices = useMemo(
+    () =>
+      sortByJalaliIssueDate(
+        invoices,
+        (invoice) => invoice.invoiceDate,
+        (invoice) => invoice.createdAt
+      ),
+    [invoices]
+  );
   const preInvoiceOptions = useMemo(
     () => [
       { value: NO_PREINVOICE, label: 'بدون انتخاب پیش‌فاکتور' },
-      ...preInvoices.map(preInvoiceOption),
+      ...sortByJalaliIssueDate(
+        preInvoices,
+        (invoice) => invoice.draft.issueDate,
+        (invoice) => invoice.createdAt
+      ).map(preInvoiceOption),
     ],
     [preInvoices]
   );
@@ -615,7 +629,7 @@ export function CommissionInvoicesCard({
           </div>
         ) : invoices.length ? (
           <div className="space-y-3">
-            {invoices.map((invoice) => (
+            {sortedInvoices.map((invoice) => (
               <article key={invoice.id} className="rounded-xl border p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
