@@ -203,7 +203,7 @@ export function LineItemsEditor({
               </Button>
             </div>
 
-            <div className="grid grid-cols-2 items-start gap-x-3 gap-y-3.5 lg:grid-cols-12 lg:items-end lg:gap-x-4">
+            <div className="grid grid-cols-2 items-start gap-x-3 gap-y-3.5 lg:grid-cols-12 lg:items-start lg:gap-x-4">
               <div className="col-span-2 min-w-0 lg:col-span-3">
                 <div className="mb-1.5 flex min-h-5 items-center justify-between gap-2">
                   <label
