@@ -150,6 +150,7 @@ model PreInvoice {
   netAmount          Decimal  @default(0) @db.Decimal(20, 0)
   taxAmount          Decimal  @default(0) @db.Decimal(20, 0)
   totalAmount        Decimal  @default(0) @db.Decimal(20, 0)
+  isConvertedToInvoice Boolean @default(false)
   leadId             String?
   lead               Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
   items              PreInvoiceItem[]

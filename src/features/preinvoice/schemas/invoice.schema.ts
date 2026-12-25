@@ -114,6 +114,7 @@ export const savedInvoiceSchema = z.object({
   customerName: z.string().trim().min(1).max(80),
   draft: invoiceDraftSchema,
   leadId: z.string().max(80).nullable().optional(),
+  isConvertedToInvoice: z.boolean().optional(),
   createdAt: z.string().min(1).max(40),
   updatedAt: z.string().min(1).max(40),
 }) satisfies z.ZodType<SavedInvoice>;

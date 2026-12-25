@@ -50,7 +50,11 @@ function normalizeUnitValue(value: string): string {
     .replace(/\p{M}/gu, '');
 }
 
-function invoiceData(invoice: SavedInvoice, leadId?: string | null) {
+function invoiceData(
+  invoice: SavedInvoice,
+  leadId?: string | null,
+  isConvertedToInvoice = false
+) {
   const parsed = invoiceDraftSchema.safeParse(invoice.draft);
   if (!parsed.success)
     throw new Error(parsed.error.issues[0]?.message ?? 'ساختار پیش‌فاکتور معتبر نیست.');
@@ -73,13 +77,22 @@ function invoiceData(invoice: SavedInvoice, leadId?: string | null) {
     netAmount: decimal(Math.round(totals.net)),
     taxAmount: decimal(Math.round(totals.tax)),
     totalAmount: decimal(Math.round(totals.total)),
+    isConvertedToInvoice,
     leadId: leadId ?? null,
   };
 }
 
 async function syncInvoice(tx: DbTransaction, invoice: SavedInvoice & { leadId?: string | null }) {
   const parsedDraft = invoiceDraftSchema.parse(invoice.draft);
-  const data = invoiceData(invoice, invoice.leadId);
+  const existing = await tx.preInvoice.findUnique({
+    where: { id: invoice.id },
+    select: { isConvertedToInvoice: true },
+  });
+  const data = invoiceData(
+    invoice,
+    invoice.leadId,
+    invoice.isConvertedToInvoice ?? existing?.isConvertedToInvoice ?? false
+  );
   if (invoice.leadId) {
     const lead = await tx.lead.findUnique({ where: { id: invoice.leadId }, select: { id: true } });
     // Pre-invoices may be associated with any CRM lead status. The lead list
@@ -154,6 +167,13 @@ export async function listPreInvoices(leadId?: string) {
 
 export async function deletePreInvoice(id: string) {
   await db.preInvoice.delete({ where: { id } });
+}
+
+export async function updatePreInvoiceConversionStatus(id: string, isConvertedToInvoice: boolean) {
+  return db.preInvoice.update({
+    where: { id },
+    data: { isConvertedToInvoice },
+  });
 }
 
 export async function replaceInvoices(invoices: Array<SavedInvoice & { leadId?: string | null }>) {
@@ -406,6 +426,7 @@ export function toSavedInvoice(row: any) {
     customerName: row.customerName,
     draft: row.draft,
     leadId: row.leadId ?? null,
+    isConvertedToInvoice: row.isConvertedToInvoice ?? false,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

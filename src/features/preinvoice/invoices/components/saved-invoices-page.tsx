@@ -20,6 +20,7 @@ import {
 } from '@/features/preinvoice/utils/persian-date';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  CheckCircle2,
   Copy,
   FileSpreadsheet,
   FileText,
@@ -30,6 +31,7 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -285,6 +287,7 @@ export function SavedInvoicesPage() {
       customerName: `${invoice.customerName} - نسخه کپی`,
       draft: { ...invoice.draft, invoiceNumber: '' },
       leadId: null,
+      isConvertedToInvoice: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -294,6 +297,27 @@ export function SavedInvoicesPage() {
       toast.success('نسخه کپی پیش‌فاکتور در پایگاه‌داده ذخیره شد. شماره سند در نسخه کپی خالی است.');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'ساخت نسخه کپی انجام نشد.');
+    }
+  };
+
+  const toggleConvertedStatus = async (invoice: SavedInvoice) => {
+    const nextStatus = !Boolean(invoice.isConvertedToInvoice);
+    try {
+      const response = await fetch(`/api/pre-invoices/${invoice.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isConvertedToInvoice: nextStatus }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'تغییر وضعیت سند انجام نشد.');
+      setInvoices((current) =>
+        current.map((item) =>
+          item.id === invoice.id ? { ...item, isConvertedToInvoice: nextStatus } : item
+        )
+      );
+      toast.success(nextStatus ? 'این پیش‌فاکتور به‌عنوان فاکتور‌شده علامت خورد.' : 'وضعیت سند به پیش‌فاکتور برگشت.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تغییر وضعیت سند انجام نشد.');
     }
   };
 
@@ -542,6 +566,7 @@ export function SavedInvoicesPage() {
                 busyId={busyId}
                 onEdit={() => router.push(`/pre-invoices/invoice/${invoice.id}`)}
                 onDuplicate={() => duplicateInvoice(invoice)}
+                onToggleConverted={() => void toggleConvertedStatus(invoice)}
                 onDeleteStart={() => setDeleteId(invoice.id)}
                 onExport={(format) => exportSaved(invoice, format)}
               />
@@ -591,6 +616,7 @@ interface SavedInvoiceCardProps {
   busyId: string | null;
   onEdit: () => void;
   onDuplicate: () => void;
+  onToggleConverted: () => void;
   onDeleteStart: () => void;
   onExport: (format: ExportFormat) => void;
 }
@@ -600,6 +626,7 @@ function SavedInvoiceCard({
   busyId,
   onEdit,
   onDuplicate,
+  onToggleConverted,
   onDeleteStart,
   onExport,
 }: SavedInvoiceCardProps) {
@@ -625,8 +652,14 @@ function SavedInvoiceCard({
             </p>
           </div>
         </div>
-        <span className="shrink-0 rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-700">
-          پیش‌فاکتور
+        <span
+          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+            invoice.isConvertedToInvoice
+              ? 'bg-emerald-50 text-emerald-700'
+              : 'bg-sky-50 text-sky-700'
+          }`}
+        >
+          {invoice.isConvertedToInvoice ? 'فاکتور شده' : 'پیش‌فاکتور'}
         </span>
       </div>
 
@@ -667,6 +700,16 @@ function SavedInvoiceCard({
       </div>
 
       <div className="mt-auto pt-5">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="mb-2 w-full"
+          onClick={onToggleConverted}
+        >
+          {invoice.isConvertedToInvoice ? <Undo2 size={14} /> : <CheckCircle2 size={14} />}
+          {invoice.isConvertedToInvoice ? 'بازگرداندن به پیش‌فاکتور' : 'علامت‌گذاری به‌عنوان فاکتور شده'}
+        </Button>
         <div className="grid grid-cols-2 gap-2">
           <Button type="button" onClick={onEdit}>
             <Pencil size={14} /> ویرایش پیش‌فاکتور

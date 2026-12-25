@@ -3,6 +3,7 @@ import {
   deletePreInvoice,
   getPreInvoiceById,
   toSavedInvoice,
+  updatePreInvoiceConversionStatus,
   upsertPreInvoice,
 } from '@/features/preinvoice/server/database';
 import { NextResponse } from 'next/server';
@@ -44,6 +45,23 @@ export async function PUT(request: Request, { params }: Context) {
       { error: error instanceof Error ? error.message : 'ویرایش پیش‌فاکتور انجام نشد.' },
       { status: 400 }
     );
+  }
+}
+
+
+export async function PATCH(request: Request, { params }: Context) {
+  try {
+    const { id } = await params;
+    const body = await request.json();
+    const parsed = z.object({ isConvertedToInvoice: z.boolean() }).safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'وضعیت تبدیل پیش‌فاکتور معتبر نیست.' }, { status: 400 });
+    }
+    const row = await updatePreInvoiceConversionStatus(id, parsed.data.isConvertedToInvoice);
+    return NextResponse.json(toSavedInvoice(row));
+  } catch (error) {
+    console.error('PATCH /api/pre-invoices/[id]:', error);
+    return NextResponse.json({ error: 'تغییر وضعیت پیش‌فاکتور انجام نشد.' }, { status: 400 });
   }
 }
 

@@ -42,6 +42,7 @@ export interface SavedInvoice {
   customerName: string;
   draft: InvoiceDraft;
   leadId?: string | null;
+  isConvertedToInvoice?: boolean;
   createdAt: string;
   updatedAt: string;
 }
