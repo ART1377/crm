@@ -5,13 +5,12 @@ import { AppNavigation } from '@/features/preinvoice/components/app-navigation';
 import { Button } from '@/features/preinvoice/components/ui/button';
 import { Input, Textarea } from '@/features/preinvoice/components/ui/input';
 import { Select, type SelectOption } from '@/features/preinvoice/components/ui/select';
+import { useCompanies, useSaveCompanies } from '@/features/preinvoice/hooks/use-companies';
 import { useUrlSyncedFilters } from '@/features/preinvoice/hooks/use-url-synced-filters';
 import { Field } from '@/features/preinvoice/invoice/components/field';
 import {
   findDuplicateCompany,
-  loadSavedCompanies,
   normalizeSearchText,
-  saveCompanies,
 } from '@/features/preinvoice/repositories/company-registry';
 import type {
   CompanyRole,
@@ -33,7 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 const EMPTY_DETAILS: PartyDetails = {
@@ -72,46 +71,16 @@ function normalize(value: string): string {
 }
 
 export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
-  const [companies, setCompanies] = useState<SavedCompany[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  // Data layer (React Query): cache + dedup + localStorage backup handled by repository.
+  const { data: companies = [], isLoading } = useCompanies();
+  const saveCompanies = useSaveCompanies();
+
+  // UI state
   const { filters, setFilter } = useUrlSyncedFilters(DEFAULT_FILTERS, 'companies_');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [deletePending, setDeletePending] = useState(false);
   const [role, setRole] = useState<CompanyRole>('both');
   const [details, setDetails] = useState<PartyDetails>({ ...EMPTY_DETAILS });
-
-  useEffect(() => {
-    let active = true;
-    void loadSavedCompanies()
-      .then((items) => {
-        if (active) setCompanies(items);
-      })
-      .catch((loadError) =>
-        toast.error(
-          loadError instanceof Error ? loadError.message : 'بارگذاری دفترچه شرکت‌ها انجام نشد.'
-        )
-      )
-      .finally(() => {
-        if (active) setLoaded(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const persistCompanies = async (nextCompanies: SavedCompany[]): Promise<boolean> => {
-    try {
-      await saveCompanies(nextCompanies);
-      setCompanies(nextCompanies);
-      return true;
-    } catch (storageError) {
-      toast.error(
-        storageError instanceof Error ? storageError.message : 'ذخیره اطلاعات انجام نشد.'
-      );
-      return false;
-    }
-  };
 
   const filteredCompanies = useMemo(() => {
     const query = normalize(filters.q.trim());
@@ -149,7 +118,7 @@ export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
     setDetails((current) => ({ ...current, [field]: value }));
   };
 
-  const saveCompany = async (event: FormEvent<HTMLFormElement>) => {
+  const saveCompany = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const nextDetails: PartyDetails = {
       name: details.name.trim(),
@@ -181,27 +150,35 @@ export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
       );
       return;
     }
+
     if (editingId) {
       const nextCompanies = companies.map((company) =>
         company.id === editingId ? { ...company, role, details: nextDetails } : company
       );
-      if (!(await persistCompanies(nextCompanies))) return;
-      toast.success('تغییرات شرکت ذخیره شد.');
-    } else {
-      if (companies.length >= 500) {
-        toast.error('حداکثر ۵۰۰ شرکت در دفترچه قابل نگهداری است.');
-        return;
-      }
-      if (
-        !(await persistCompanies([
-          ...companies,
-          { id: crypto.randomUUID(), role, details: nextDetails },
-        ]))
-      )
-        return;
-      toast.success('شرکت جدید به دفترچه اضافه شد.');
+      saveCompanies.mutate(nextCompanies, {
+        onSuccess: () => {
+          toast.success('تغییرات شرکت ذخیره شد.');
+          resetForm();
+        },
+      });
+      return;
     }
-    resetForm();
+
+    if (companies.length >= 500) {
+      toast.error('حداکثر ۵۰۰ شرکت در دفترچه قابل نگهداری است.');
+      return;
+    }
+
+    const nextCompanies: SavedCompany[] = [
+      ...companies,
+      { id: crypto.randomUUID(), role, details: nextDetails },
+    ];
+    saveCompanies.mutate(nextCompanies, {
+      onSuccess: () => {
+        toast.success('شرکت جدید به دفترچه اضافه شد.');
+        resetForm();
+      },
+    });
   };
 
   const beginEdit = (company: SavedCompany) => {
@@ -210,16 +187,15 @@ export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
     setDetails({ ...company.details });
   };
 
-  const removeCompany = async (id: string) => {
-    setDeletePending(true);
-    try {
-      if (!(await persistCompanies(companies.filter((company) => company.id !== id)))) return;
-      setDeleteId(null);
-      if (editingId === id) resetForm();
-      toast.success('شرکت از دفترچه حذف شد.');
-    } finally {
-      setDeletePending(false);
-    }
+  const removeCompany = (id: string) => {
+    const nextCompanies = companies.filter((company) => company.id !== id);
+    saveCompanies.mutate(nextCompanies, {
+      onSuccess: () => {
+        setDeleteId(null);
+        if (editingId === id) resetForm();
+        toast.success('شرکت از دفترچه حذف شد.');
+      },
+    });
   };
 
   const sellerCount = companies.filter((company) => company.role !== 'buyer').length;
@@ -296,7 +272,7 @@ export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
               />
             </div>
 
-            {!loaded ? (
+            {isLoading ? (
               <div className="grid gap-3 md:grid-cols-2" aria-label="در حال بارگذاری شرکت‌ها">
                 {Array.from({ length: 4 }).map((_, index) => (
                   <div
@@ -444,8 +420,8 @@ export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
               )}
             </div>
 
-            <form onSubmit={saveCompany} aria-busy={!loaded}>
-              <fieldset disabled={!loaded} className="space-y-4">
+            <form onSubmit={saveCompany} aria-busy={isLoading}>
+              <fieldset disabled={isLoading} className="space-y-4">
                 <Field label="نوع استفاده در پیش‌فاکتور" required>
                   <Select
                     value={role}
@@ -454,6 +430,7 @@ export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
                     ariaLabel="نوع استفاده شرکت"
                   />
                 </Field>
+
                 <Field label="نام شخص حقیقی / حقوقی" required>
                   <Input
                     value={details.name}
@@ -462,6 +439,7 @@ export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
                     maxLength={50}
                   />
                 </Field>
+
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="شناسه ملی">
                     <Input
@@ -502,6 +480,7 @@ export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
                     />
                   </Field>
                 </div>
+
                 <Field label="نشانی کامل">
                   <Textarea
                     value={details.address}
@@ -511,6 +490,7 @@ export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
                     placeholder="استان، شهر، خیابان، پلاک و ..."
                   />
                 </Field>
+
                 <Field label="تلفن / فکس">
                   <Input
                     value={details.phone}
@@ -523,8 +503,14 @@ export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
                 </Field>
 
                 <div className="flex gap-2 pt-1">
-                  <Button type="submit" size="lg" className="flex-1">
-                    <Check size={16} /> {editingId ? 'ذخیره تغییرات' : 'ثبت شرکت در دفترچه'}
+                  <Button
+                    type="submit"
+                    size="lg"
+                    className="flex-1"
+                    disabled={saveCompanies.isPending}
+                  >
+                    <Check size={16} />
+                    {editingId ? 'ذخیره تغییرات' : 'ثبت شرکت در دفترچه'}
                   </Button>
                   {editingId ? (
                     <Button type="button" variant="secondary" size="lg" onClick={resetForm}>
@@ -534,6 +520,7 @@ export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
                 </div>
               </fieldset>
             </form>
+
             <div className="mt-5 flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-[10px] leading-5 text-slate-500">
               <ArrowDownUp size={14} className="mt-0.5 shrink-0 text-slate-400" />
               اطلاعات این دفترچه فقط در همین مرورگر ذخیره می‌شود. در فرم پیش‌فاکتور با جست‌وجوی نام
@@ -542,17 +529,18 @@ export function CompaniesPage({ embedded = false }: { embedded?: boolean }) {
           </section>
         </div>
       </main>
+
       <DeleteConfirmDialog
         open={Boolean(deleteId)}
         onClose={() => {
-          if (!deletePending) setDeleteId(null);
+          if (!saveCompanies.isPending) setDeleteId(null);
         }}
         onConfirm={() => {
-          if (deleteId) void removeCompany(deleteId);
+          if (deleteId) removeCompany(deleteId);
         }}
         title="حذف شرکت از دفترچه"
         description={`شرکت «${companies.find((company) => company.id === deleteId)?.details.name ?? ''}» از دفترچه شرکت‌ها حذف شود؟`}
-        isPending={deletePending}
+        isPending={saveCompanies.isPending}
       />
     </>
   );

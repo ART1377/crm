@@ -4,46 +4,27 @@ import { DeleteConfirmDialog } from '@/components/shared/delete-dialog';
 import { AppNavigation } from '@/features/preinvoice/components/app-navigation';
 import { Button } from '@/features/preinvoice/components/ui/button';
 import { Input } from '@/features/preinvoice/components/ui/input';
+import { useSaveUnits, useUnits } from '@/features/preinvoice/hooks/use-units';
 import { useUrlSyncedFilters } from '@/features/preinvoice/hooks/use-url-synced-filters';
-import {
-  findDuplicateUnit,
-  loadSavedUnits,
-  normalizeUnit,
-  saveUnits,
-} from '@/features/preinvoice/repositories/unit-registry';
+import { findDuplicateUnit, normalizeUnit } from '@/features/preinvoice/repositories/unit-registry';
 import type { SavedUnit } from '@/features/preinvoice/types/preinvoice';
 import { Check, CirclePlus, Pencil, Ruler, Search, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import toast from 'react-hot-toast';
 
 const DEFAULT_FILTERS = { q: '' };
 
 export function UnitsPage({ embedded = false }: { embedded?: boolean }) {
+  // Data layer (React Query): cache + dedup + localStorage backup handled by repository.
+  const { data: units = [], isLoading } = useUnits();
+  const saveUnits = useSaveUnits();
+
+  // UI state
   const { filters, setFilter } = useUrlSyncedFilters(DEFAULT_FILTERS, 'units_');
-  const [units, setUnits] = useState<SavedUnit[]>([]);
-  const [loaded, setLoaded] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [deletePending, setDeletePending] = useState(false);
   const [value, setValue] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    void loadSavedUnits()
-      .then((items) => {
-        if (active) setUnits(items);
-      })
-      .catch((loadError) =>
-        toast.error(loadError instanceof Error ? loadError.message : 'بارگذاری واحدها انجام نشد.')
-      )
-      .finally(() => {
-        if (active) setLoaded(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const filteredUnits = useMemo(() => {
     const query = normalizeUnit(filters.q);
@@ -52,59 +33,59 @@ export function UnitsPage({ embedded = false }: { embedded?: boolean }) {
       .sort((a, b) => a.value.localeCompare(b.value, 'fa'));
   }, [filters.q, units]);
 
-  const persist = async (next: SavedUnit[]) => {
-    try {
-      await saveUnits(next);
-      setUnits(next);
-      return true;
-    } catch (persistError) {
-      toast.error(persistError instanceof Error ? persistError.message : 'ذخیره واحد انجام نشد.');
-      return false;
-    }
-  };
-
   const reset = () => {
     setEditingId(null);
     setValue('');
   };
 
-  const save = async (event: FormEvent<HTMLFormElement>) => {
+  const save = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const clean = value.trim().replace(/\s+/g, ' ');
     if (!clean) {
       toast.error('نام واحد را وارد کن.');
       return;
     }
+
     const duplicate = findDuplicateUnit(units, clean, editingId);
     if (duplicate) {
       toast.error(`واحد «${duplicate.value}» از قبل وجود دارد؛ نسخه‌ی تکراری ثبت نمی‌شود.`);
       return;
     }
+
     if (editingId) {
       const next = units.map((unit) => (unit.id === editingId ? { ...unit, value: clean } : unit));
-      if (!(await persist(next))) return;
-      toast.success('واحد با موفقیت ویرایش شد.');
-    } else {
-      if (units.length >= 500) {
-        toast.error('حداکثر ۵۰۰ واحد قابل ذخیره است.');
-        return;
-      }
-      if (!(await persist([...units, { id: crypto.randomUUID(), value: clean }]))) return;
-      toast.success('واحد جدید به فهرست اضافه شد.');
+      saveUnits.mutate(next, {
+        onSuccess: () => {
+          toast.success('واحد با موفقیت ویرایش شد.');
+          reset();
+        },
+      });
+      return;
     }
-    reset();
+
+    if (units.length >= 500) {
+      toast.error('حداکثر ۵۰۰ واحد قابل ذخیره است.');
+      return;
+    }
+
+    const next: SavedUnit[] = [...units, { id: crypto.randomUUID(), value: clean }];
+    saveUnits.mutate(next, {
+      onSuccess: () => {
+        toast.success('واحد جدید به فهرست اضافه شد.');
+        reset();
+      },
+    });
   };
 
-  const remove = async (id: string) => {
-    setDeletePending(true);
-    try {
-      if (!(await persist(units.filter((unit) => unit.id !== id)))) return;
-      setDeleteId(null);
-      if (editingId === id) reset();
-      toast.success('واحد از فهرست حذف شد.');
-    } finally {
-      setDeletePending(false);
-    }
+  const remove = (id: string) => {
+    const next = units.filter((unit) => unit.id !== id);
+    saveUnits.mutate(next, {
+      onSuccess: () => {
+        setDeleteId(null);
+        if (editingId === id) reset();
+        toast.success('واحد از فهرست حذف شد.');
+      },
+    });
   };
 
   return (
@@ -142,6 +123,7 @@ export function UnitsPage({ embedded = false }: { embedded?: boolean }) {
                 {filteredUnits.length.toLocaleString('fa-IR')} مورد
               </span>
             </div>
+
             <div className="relative mb-4">
               <Search
                 size={16}
@@ -154,7 +136,8 @@ export function UnitsPage({ embedded = false }: { embedded?: boolean }) {
                 className="pr-10"
               />
             </div>
-            {!loaded ? (
+
+            {isLoading ? (
               <div className="grid gap-2 sm:grid-cols-2" aria-label="در حال بارگذاری واحدها">
                 {Array.from({ length: 8 }).map((_, index) => (
                   <div key={index} className="h-14 animate-pulse rounded-xl bg-slate-100" />
@@ -220,8 +203,9 @@ export function UnitsPage({ embedded = false }: { embedded?: boolean }) {
                 نام واحد را وارد کن. شکل‌های نوشتاری تکراری پذیرفته نمی‌شوند.
               </p>
             </div>
-            <form onSubmit={save} className="space-y-4" aria-busy={!loaded}>
-              <fieldset disabled={!loaded} className="space-y-4">
+
+            <form onSubmit={save} className="space-y-4" aria-busy={isLoading}>
+              <fieldset disabled={isLoading} className="space-y-4">
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-semibold text-slate-600">
                     نام واحد <span className="text-rose-500">*</span>
@@ -235,8 +219,9 @@ export function UnitsPage({ embedded = false }: { embedded?: boolean }) {
                     dir="rtl"
                   />
                 </label>
+
                 <div className="flex gap-2">
-                  <Button type="submit" className="flex-1">
+                  <Button type="submit" className="flex-1" disabled={saveUnits.isPending}>
                     {editingId ? <Check size={15} /> : <CirclePlus size={15} />}
                     {editingId ? 'ذخیره تغییرات' : 'افزودن به فهرست'}
                   </Button>
@@ -248,6 +233,7 @@ export function UnitsPage({ embedded = false }: { embedded?: boolean }) {
                 </div>
               </fieldset>
             </form>
+
             <div className="mt-5 rounded-xl bg-slate-50 px-3.5 py-3 text-[11px] leading-6 text-slate-500">
               حذف یا ویرایش یک واحد، اطلاعات پیش‌فاکتورهای ذخیره‌شده‌ی قبلی را تغییر نمی‌دهد. مقدار
               هر قلم در زمان صدور داخل همان پیش‌فاکتور ذخیره می‌شود.
@@ -255,17 +241,18 @@ export function UnitsPage({ embedded = false }: { embedded?: boolean }) {
           </section>
         </div>
       </main>
+
       <DeleteConfirmDialog
         open={Boolean(deleteId)}
         onClose={() => {
-          if (!deletePending) setDeleteId(null);
+          if (!saveUnits.isPending) setDeleteId(null);
         }}
         onConfirm={() => {
-          if (deleteId) void remove(deleteId);
+          if (deleteId) remove(deleteId);
         }}
         title="حذف واحد کالا"
         description={`واحد «${units.find((unit) => unit.id === deleteId)?.value ?? ''}» از فهرست واحدها حذف شود؟`}
-        isPending={deletePending}
+        isPending={saveUnits.isPending}
       />
     </>
   );

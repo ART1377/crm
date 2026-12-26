@@ -4,53 +4,39 @@ import { DeleteConfirmDialog } from '@/components/shared/delete-dialog';
 import { Button } from '@/features/preinvoice/components/ui/button';
 import { Input } from '@/features/preinvoice/components/ui/input';
 import { Select } from '@/features/preinvoice/components/ui/select';
+import { useProducts, useSaveProducts } from '@/features/preinvoice/hooks/use-products';
 import { useUrlSyncedFilters } from '@/features/preinvoice/hooks/use-url-synced-filters';
 import { Field } from '@/features/preinvoice/invoice/components/field';
 import {
   findDuplicateProduct,
-  loadSavedProducts,
   normalizeProductText,
-  saveProducts,
 } from '@/features/preinvoice/repositories/product-registry';
 import type { ProductKind, SavedProduct } from '@/features/preinvoice/types/preinvoice';
 import { Bookmark, Check, CirclePlus, Pencil, Search, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import toast from 'react-hot-toast';
 
 const DEFAULT_FILTERS = { q: '', kind: 'all' };
+
 const KIND_OPTIONS = [
   { value: 'all', label: 'همه کالاها و خدمات' },
   { value: 'goods', label: 'کالا' },
   { value: 'service', label: 'خدمت' },
 ];
+
 const EMPTY_FORM = { title: '', code: '', unit: '', kind: 'goods' as ProductKind };
 
 export function ProductsPage() {
+  // Data layer (React Query): cache + localStorage backup handled by repository.
+  const { data: products = [], isLoading } = useProducts();
+  const saveProducts = useSaveProducts();
+
+  // UI state
   const { filters, setFilter } = useUrlSyncedFilters(DEFAULT_FILTERS, 'products_');
-  const [products, setProducts] = useState<SavedProduct[]>([]);
-  const [loaded, setLoaded] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [deletePending, setDeletePending] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
-
-  useEffect(() => {
-    let active = true;
-    void loadSavedProducts()
-      .then((items) => {
-        if (active) setProducts(items);
-      })
-      .catch((error) =>
-        toast.error(error instanceof Error ? error.message : 'بارگذاری کاتالوگ انجام نشد.')
-      )
-      .finally(() => {
-        if (active) setLoaded(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const filteredProducts = useMemo(() => {
     const query = normalizeProductText(filters.q);
@@ -66,23 +52,12 @@ export function ProductsPage() {
       .sort((a, b) => a.title.localeCompare(b.title, 'fa'));
   }, [filters.kind, filters.q, products]);
 
-  const persist = async (next: SavedProduct[]) => {
-    try {
-      await saveProducts(next);
-      setProducts(next);
-      return true;
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'ذخیره کاتالوگ انجام نشد.');
-      return false;
-    }
-  };
-
   const reset = () => {
     setEditingId(null);
     setForm(EMPTY_FORM);
   };
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const candidate = {
       title: form.title.trim().replace(/\s+/g, ' '),
@@ -90,10 +65,12 @@ export function ProductsPage() {
       unit: form.unit.trim().replace(/\s+/g, ' '),
       kind: form.kind,
     };
+
     if (!candidate.title) {
       toast.error('نام کالا یا خدمت را وارد کن.');
       return;
     }
+
     const duplicate = findDuplicateProduct(products, candidate, editingId);
     if (duplicate) {
       toast.error(`«${duplicate.title}» با همین شناسه یا نام و واحد قبلاً در کاتالوگ ثبت شده است.`);
@@ -101,37 +78,46 @@ export function ProductsPage() {
     }
 
     const now = new Date().toISOString();
+
     if (editingId) {
       const next = products.map((product) =>
         product.id === editingId ? { ...product, ...candidate, updatedAt: now } : product
       );
-      if (!(await persist(next))) return;
-      toast.success('اطلاعات کالا یا خدمت ویرایش شد.');
-    } else {
-      if (products.length >= 5000) {
-        toast.error('ظرفیت کاتالوگ به ۵۰۰۰ مورد رسیده است.');
-        return;
-      }
-      const next = [
-        ...products,
-        { id: crypto.randomUUID(), ...candidate, createdAt: now, updatedAt: now },
-      ];
-      if (!(await persist(next))) return;
-      toast.success('به کاتالوگ داخلی اضافه شد.');
+      saveProducts.mutate(next, {
+        onSuccess: () => {
+          toast.success('اطلاعات کالا یا خدمت ویرایش شد.');
+          reset();
+        },
+      });
+      return;
     }
-    reset();
+
+    if (products.length >= 5000) {
+      toast.error('ظرفیت کاتالوگ به ۵۰۰۰ مورد رسیده است.');
+      return;
+    }
+
+    const next: SavedProduct[] = [
+      ...products,
+      { id: crypto.randomUUID(), ...candidate, createdAt: now, updatedAt: now },
+    ];
+    saveProducts.mutate(next, {
+      onSuccess: () => {
+        toast.success('به کاتالوگ داخلی اضافه شد.');
+        reset();
+      },
+    });
   };
 
-  const remove = async (id: string) => {
-    setDeletePending(true);
-    try {
-      if (!(await persist(products.filter((product) => product.id !== id)))) return;
-      setDeleteId(null);
-      if (editingId === id) reset();
-      toast.success('مورد از کاتالوگ حذف شد.');
-    } finally {
-      setDeletePending(false);
-    }
+  const remove = (id: string) => {
+    const next = products.filter((product) => product.id !== id);
+    saveProducts.mutate(next, {
+      onSuccess: () => {
+        setDeleteId(null);
+        if (editingId === id) reset();
+        toast.success('مورد از کاتالوگ حذف شد.');
+      },
+    });
   };
 
   return (
@@ -167,6 +153,7 @@ export function ProductsPage() {
               {filteredProducts.length.toLocaleString('fa-IR')} مورد
             </span>
           </div>
+
           <div className="mb-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_190px]">
             <div className="relative">
               <Search
@@ -187,7 +174,8 @@ export function ProductsPage() {
               ariaLabel="نوع مورد"
             />
           </div>
-          {!loaded ? (
+
+          {isLoading ? (
             <div className="h-32 animate-pulse rounded-xl bg-slate-100" />
           ) : filteredProducts.length ? (
             <div className="space-y-2">
@@ -212,6 +200,7 @@ export function ProductsPage() {
                       </p>
                     </div>
                   </div>
+
                   <div className="flex shrink-0 items-center gap-1">
                     <Button
                       type="button"
@@ -261,6 +250,7 @@ export function ProductsPage() {
               شناسه و واحد اختیاری‌اند؛ نام کالا یا خدمت الزامی است.
             </p>
           </div>
+
           <form onSubmit={submit} className="space-y-4">
             <Field label="نام کالا یا خدمت" required>
               <Input
@@ -272,6 +262,7 @@ export function ProductsPage() {
                 maxLength={80}
               />
             </Field>
+
             <Field label="شناسه کالا / خدمات">
               <Input
                 value={form.code}
@@ -283,6 +274,7 @@ export function ProductsPage() {
                 dir="ltr"
               />
             </Field>
+
             <Field label="واحد پیش‌فرض">
               <Input
                 value={form.unit}
@@ -293,6 +285,7 @@ export function ProductsPage() {
                 maxLength={20}
               />
             </Field>
+
             <Field label="نوع مورد">
               <Select
                 value={form.kind}
@@ -306,8 +299,9 @@ export function ProductsPage() {
                 ariaLabel="نوع کالا یا خدمت"
               />
             </Field>
+
             <div className="flex gap-2">
-              <Button type="submit" className="flex-1">
+              <Button type="submit" className="flex-1" disabled={saveProducts.isPending}>
                 {editingId ? <Check size={15} /> : <CirclePlus size={15} />}
                 {editingId ? 'ذخیره تغییرات' : 'افزودن به کاتالوگ'}
               </Button>
@@ -318,23 +312,25 @@ export function ProductsPage() {
               ) : null}
             </div>
           </form>
+
           <div className="mt-5 rounded-xl bg-slate-50 px-3.5 py-3 text-[11px] leading-6 text-slate-500">
-            این کاتالوگ در حافظه محلی همین مرورگر ذخیره می‌شود. برای انتقال اطلاعات به دستگاه دیگر،
-            از نسخه پشتیبان مرورگر یا خروجی داده استفاده کن.
+            این کاتالوگ در پایگاه‌داده CRM ذخیره می‌شود. برای انتقال اطلاعات به دستگاه دیگر، از نسخه
+            پشتیبان مرورگر یا خروجی داده استفاده کن.
           </div>
         </section>
       </div>
+
       <DeleteConfirmDialog
         open={Boolean(deleteId)}
         onClose={() => {
-          if (!deletePending) setDeleteId(null);
+          if (!saveProducts.isPending) setDeleteId(null);
         }}
         onConfirm={() => {
-          if (deleteId) void remove(deleteId);
+          if (deleteId) remove(deleteId);
         }}
         title="حذف کالا یا خدمت"
         description={`«${products.find((product) => product.id === deleteId)?.title ?? ''}» از کاتالوگ حذف شود؟`}
-        isPending={deletePending}
+        isPending={saveProducts.isPending}
       />
     </main>
   );

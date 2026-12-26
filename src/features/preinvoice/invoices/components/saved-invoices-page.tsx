@@ -1,24 +1,36 @@
 'use client';
 
+import { useState } from 'react';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+
 import { DeleteConfirmDialog } from '@/components/shared/delete-dialog';
 import { MultiSelect } from '@/components/shared/multi-select';
 import { PersianDatePicker } from '@/components/shared/persian-date-picker';
-import { preInvoiceDataClient } from '@/features/preinvoice/api/collections-client';
-import { downloadInvoice } from '@/features/preinvoice/api/export-client';
+
 import { AppNavigation } from '@/features/preinvoice/components/app-navigation';
 import { Button } from '@/features/preinvoice/components/ui/button';
 import { Input } from '@/features/preinvoice/components/ui/input';
 import { Select, type SelectOption } from '@/features/preinvoice/components/ui/select';
-import { useUrlSyncedFilters } from '@/features/preinvoice/hooks/use-url-synced-filters';
-import { normalizeSearchText } from '@/features/preinvoice/repositories/company-registry';
+import {
+  getMultiSelectValues,
+  useInvoiceFilters,
+} from '@/features/preinvoice/hooks/use-invoice-filters';
+import {
+  useDeleteInvoice,
+  useDuplicateInvoice,
+  useExportInvoice,
+  useInvoices,
+  useToggleConverted,
+} from '@/features/preinvoice/hooks/use-invoices';
 import type { ExportFormat, SavedInvoice } from '@/features/preinvoice/types/preinvoice';
 import { calculateInvoiceTotals, formatRial } from '@/features/preinvoice/utils/calculations';
 import {
   gregorianInputToJalaliDate,
   jalaliDateToGregorianInput,
-  parseJalaliDate,
 } from '@/features/preinvoice/utils/persian-date';
-import { useQueryClient } from '@tanstack/react-query';
+
 import {
   CheckCircle2,
   Copy,
@@ -34,23 +46,6 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
-import toast from 'react-hot-toast';
-
-const DEFAULT_FILTERS = {
-  q: '',
-  customer: '',
-  number: '',
-  seller: '',
-  buyer: '',
-  nationalId: '',
-  from: '',
-  to: '',
-  sort: 'updated-desc',
-  advanced: '',
-};
 
 const SORT_OPTIONS: SelectOption[] = [
   { value: 'updated-desc', label: 'آخرین تغییر' },
@@ -65,290 +60,48 @@ function dateLabel(value: string): string {
   return value.replace(/[0-9]/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)] ?? digit);
 }
 
-function buildFilterOptions(values: string[]) {
-  const unique = new Map<string, string>();
-  values.forEach((value) => {
-    const clean = value.trim();
-    const key = normalizeSearchText(clean);
-    if (clean && key && !unique.has(key)) unique.set(key, clean);
-  });
-
-  return Array.from(unique.values())
-    .sort((a, b) => a.localeCompare(b, 'fa'))
-    .map((label) => ({ value: encodeURIComponent(label), label }));
-}
-
-function buildNationalIdOptions(invoices: SavedInvoice[]) {
-  const ids = new Map<string, Set<string>>();
-  invoices.forEach((invoice) => {
-    const parties = [invoice.draft.seller, invoice.draft.buyer];
-    parties.forEach((party) => {
-      const id = (party.nationalId || '').trim();
-      if (!id) return;
-      if (!ids.has(id)) ids.set(id, new Set());
-      if (party.name?.trim()) ids.get(id)?.add(party.name.trim());
-    });
-  });
-
-  return Array.from(ids.entries())
-    .sort(([a], [b]) => a.localeCompare(b, 'fa'))
-    .map(([id, names]) => ({
-      value: encodeURIComponent(id),
-      label: names.size ? `${id} · ${Array.from(names).join(' / ')}` : id,
-    }));
-}
-
-function getMultiSelectValues(value: string) {
-  return value
-    .split(',')
-    .filter(Boolean)
-    .map((item) => {
-      try {
-        const decoded = decodeURIComponent(item);
-        return encodeURIComponent(decoded) === item ? item : encodeURIComponent(item);
-      } catch {
-        return encodeURIComponent(item);
-      }
-    });
-}
-
-function decodeFilterValues(value: string) {
-  return value
-    .split(',')
-    .filter(Boolean)
-    .map((item) => {
-      try {
-        return normalizeSearchText(decodeURIComponent(item));
-      } catch {
-        return normalizeSearchText(item);
-      }
-    })
-    .filter(Boolean);
-}
-
-function matchesMultiFilter(value: string | null | undefined, filter: string) {
-  const selected = decodeFilterValues(filter);
-  if (!selected.length) return true;
-  const candidate = normalizeSearchText(value || '');
-  return selected.some((item) => candidate === item || candidate.includes(item));
-}
-
 export function SavedInvoicesPage() {
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const [invoices, setInvoices] = useState<SavedInvoice[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const { filters, setFilter, resetFilters, initialized } = useUrlSyncedFilters(DEFAULT_FILTERS);
-  const advancedOpen = filters.advanced === '1';
-  const advancedFilterOptions = useMemo(
-    () => ({
-      customers: buildFilterOptions(invoices.map((invoice) => invoice.customerName)),
-      numbers: buildFilterOptions(invoices.map((invoice) => invoice.draft.invoiceNumber)),
-      sellers: buildFilterOptions(invoices.map((invoice) => invoice.draft.seller.name)),
-      buyers: buildFilterOptions(invoices.map((invoice) => invoice.draft.buyer.name)),
-      nationalIds: buildNationalIdOptions(invoices),
-    }),
-    [invoices]
-  );
-  const fromDate = useMemo(() => parseJalaliDate(filters.from), [filters.from]);
-  const toDate = useMemo(() => parseJalaliDate(filters.to), [filters.to]);
+
+  // Data layer (React Query)
+  const { data: invoices = [], isLoading } = useInvoices();
+  const deleteInvoice = useDeleteInvoice();
+  const duplicateInvoice = useDuplicateInvoice();
+  const toggleConverted = useToggleConverted();
+  const exportInvoice = useExportInvoice();
+
+  // Filtering logic (URL-synced)
+  const {
+    filters,
+    setFilter,
+    advancedOpen,
+    advancedFilterOptions,
+    filteredInvoices,
+    totalSum,
+    handleFromDateChange,
+    handleToDateChange,
+    resetAdvancedFilters,
+    setSort,
+  } = useInvoiceFilters(invoices);
+
+  // UI state
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [deletePending, setDeletePending] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    void preInvoiceDataClient.invoices
-      .list()
-      .then((items) => {
-        if (active) setInvoices(items);
-      })
-      .catch((error) =>
-        toast.error(error instanceof Error ? error.message : 'دریافت آرشیو پیش‌فاکتورها انجام نشد.')
-      )
-      .finally(() => {
-        if (active) setLoaded(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // Keep the date interval valid, including when filters are restored from the URL.
-  useEffect(() => {
-    if (!initialized || !fromDate || !toDate || toDate >= fromDate) return;
-    setFilter('to', filters.from);
-  }, [filters.from, fromDate, initialized, setFilter, toDate]);
-
-  const handleFromDateChange = (value: string) => {
-    setFilter('from', value);
-    if (!value) return;
-    const nextFrom = parseJalaliDate(value);
-    const currentTo = parseJalaliDate(filters.to);
-    if (nextFrom && currentTo && currentTo < nextFrom) setFilter('to', value);
+  const handleDelete = () => {
+    if (!deleteId) return;
+    deleteInvoice.mutate(deleteId, {
+      onSuccess: () => setDeleteId(null),
+    });
   };
 
-  const resetAdvancedFilters = () => {
-    resetFilters();
-    // Keep the advanced panel open after clearing its values, matching the CRM filter panel behavior.
-    setFilter('advanced', '1');
-  };
-
-  const handleToDateChange = (value: string) => {
-    if (value && filters.from) {
-      const currentFrom = parseJalaliDate(filters.from);
-      const nextTo = parseJalaliDate(value);
-      if (currentFrom && nextTo && nextTo < currentFrom) {
-        setFilter('to', filters.from);
-        return;
-      }
-    }
-    setFilter('to', value);
-  };
-
-  const filteredInvoices = useMemo(() => {
-    const generalQuery = normalizeSearchText(filters.q.trim());
-    const customerFilter = filters.customer;
-    const numberFilter = filters.number;
-    const sellerFilter = filters.seller;
-    const buyerFilter = filters.buyer;
-    const nationalIdFilter = filters.nationalId;
-
-    return invoices
-      .filter((invoice) => {
-        const searchable = [
-          invoice.customerName,
-          invoice.draft.invoiceNumber,
-          invoice.draft.issueDate,
-          invoice.draft.seller.name,
-          invoice.draft.seller.nationalId,
-          invoice.draft.buyer.name,
-          invoice.draft.buyer.nationalId,
-        ];
-        return (
-          !generalQuery ||
-          searchable.some((value) => normalizeSearchText(value).includes(generalQuery))
-        );
-      })
-      .filter((invoice) => matchesMultiFilter(invoice.customerName, customerFilter))
-      .filter((invoice) => matchesMultiFilter(invoice.draft.invoiceNumber, numberFilter))
-      .filter((invoice) => matchesMultiFilter(invoice.draft.seller.name, sellerFilter))
-      .filter((invoice) => matchesMultiFilter(invoice.draft.buyer.name, buyerFilter))
-      .filter(
-        (invoice) =>
-          !decodeFilterValues(nationalIdFilter).length ||
-          [invoice.draft.seller.nationalId, invoice.draft.buyer.nationalId].some((value) =>
-            matchesMultiFilter(value, nationalIdFilter)
-          )
-      )
-      .filter(
-        (invoice) =>
-          !filters.from ||
-          normalizeSearchText(invoice.draft.issueDate) >= normalizeSearchText(filters.from)
-      )
-      .filter(
-        (invoice) =>
-          !filters.to ||
-          normalizeSearchText(invoice.draft.issueDate) <= normalizeSearchText(filters.to)
-      )
-      .sort((a, b) => {
-        if (filters.sort === 'created-asc') return a.createdAt.localeCompare(b.createdAt);
-        if (filters.sort === 'created-desc') return b.createdAt.localeCompare(a.createdAt);
-        if (filters.sort === 'total-desc')
-          return calculateInvoiceTotals(b.draft).total - calculateInvoiceTotals(a.draft).total;
-        if (filters.sort === 'total-asc')
-          return calculateInvoiceTotals(a.draft).total - calculateInvoiceTotals(b.draft).total;
-        return b.updatedAt.localeCompare(a.updatedAt);
-      });
-  }, [filters, invoices]);
-
-  const removeInvoice = async (id: string) => {
-    setDeletePending(true);
-    try {
-      const existing = invoices.find((invoice) => invoice.id === id);
-      await preInvoiceDataClient.invoices.remove(id);
-      if (existing?.leadId)
-        void queryClient.invalidateQueries({ queryKey: ['lead-pre-invoices', existing.leadId] });
-      setInvoices((current) => current.filter((invoice) => invoice.id !== id));
-      setDeleteId(null);
-      toast.success('پیش‌فاکتور حذف شد.');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'حذف پیش‌فاکتور انجام نشد.');
-    } finally {
-      setDeletePending(false);
-    }
-  };
-
-  const duplicateInvoice = async (invoice: SavedInvoice) => {
-    const now = new Date().toISOString();
-    const clone: SavedInvoice = {
-      ...invoice,
-      id: crypto.randomUUID(),
-      customerName: `${invoice.customerName} - نسخه کپی`,
-      draft: { ...invoice.draft, invoiceNumber: '' },
-      leadId: null,
-      isConvertedToInvoice: false,
-      createdAt: now,
-      updatedAt: now,
-    };
-    try {
-      const created = await preInvoiceDataClient.invoices.create(clone);
-      setInvoices((current) => [created, ...current]);
-      toast.success('نسخه کپی پیش‌فاکتور در پایگاه‌داده ذخیره شد. شماره سند در نسخه کپی خالی است.');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'ساخت نسخه کپی انجام نشد.');
-    }
-  };
-
-  const toggleConvertedStatus = async (invoice: SavedInvoice) => {
-    const nextStatus = !Boolean(invoice.isConvertedToInvoice);
-    try {
-      const response = await fetch(`/api/pre-invoices/${invoice.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isConvertedToInvoice: nextStatus }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'تغییر وضعیت سند انجام نشد.');
-      setInvoices((current) =>
-        current.map((item) =>
-          item.id === invoice.id ? { ...item, isConvertedToInvoice: nextStatus } : item
-        )
-      );
-      toast.success(
-        nextStatus
-          ? 'این پیش‌فاکتور به‌عنوان فاکتور‌شده علامت خورد.'
-          : 'وضعیت سند به پیش‌فاکتور برگشت.'
-      );
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'تغییر وضعیت سند انجام نشد.');
-    }
-  };
-
-  const exportSaved = async (invoice: SavedInvoice, format: ExportFormat) => {
+  const handleExport = (invoice: SavedInvoice, format: ExportFormat) => {
     setBusyId(`${invoice.id}:${format}`);
-    const toastId = toast.loading(
-      `در حال ساخت ${format === 'excel' ? 'فایل Excel' : 'فایل PDF'}...`
+    exportInvoice.mutate(
+      { format, draft: invoice.draft, label: invoice.customerName },
+      { onSettled: () => setBusyId(null) }
     );
-    try {
-      await downloadInvoice(format, invoice.draft);
-      toast.success(
-        `${format === 'excel' ? 'فایل Excel' : 'فایل PDF'} «${invoice.customerName}» آماده شد.`,
-        { id: toastId }
-      );
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'خروجی گرفتن با خطا روبه‌رو شد.', {
-        id: toastId,
-      });
-    } finally {
-      setBusyId(null);
-    }
   };
-
-  const totalSum = filteredInvoices.reduce(
-    (sum, invoice) => sum + calculateInvoiceTotals(invoice.draft).total,
-    0
-  );
 
   return (
     <>
@@ -389,7 +142,7 @@ export function SavedInvoicesPage() {
             <Select
               value={filters.sort}
               options={SORT_OPTIONS}
-              onChange={(value) => setFilter('sort', value)}
+              onChange={setSort}
               ariaLabel="مرتب‌سازی پیش‌فاکتورها"
             />
             <Button
@@ -532,7 +285,7 @@ export function SavedInvoicesPage() {
           </div>
         </div>
 
-        {!loaded ? (
+        {isLoading ? (
           <div
             className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3"
             aria-label="در حال بارگذاری پیش‌فاکتورها"
@@ -569,10 +322,10 @@ export function SavedInvoicesPage() {
                 invoice={invoice}
                 busyId={busyId}
                 onEdit={() => router.push(`/pre-invoices/invoice/${invoice.id}`)}
-                onDuplicate={() => duplicateInvoice(invoice)}
-                onToggleConverted={() => void toggleConvertedStatus(invoice)}
+                onDuplicate={() => duplicateInvoice.mutate(invoice)}
+                onToggleConverted={() => toggleConverted.mutate(invoice)}
                 onDeleteStart={() => setDeleteId(invoice.id)}
-                onExport={(format) => exportSaved(invoice, format)}
+                onExport={(format) => handleExport(invoice, format)}
               />
             ))}
           </div>
@@ -582,16 +335,14 @@ export function SavedInvoicesPage() {
               <FileX2 size={25} />
             </span>
             <h2 className="mt-4 text-base font-extrabold text-slate-800">
-              {loaded && invoices.length === 0
-                ? 'هنوز پیش‌فاکتوری ذخیره نشده است'
-                : 'نتیجه‌ای پیدا نشد'}
+              {invoices.length === 0 ? 'هنوز پیش‌فاکتوری ذخیره نشده است' : 'نتیجه‌ای پیدا نشد'}
             </h2>
             <p className="mx-auto mt-2 max-w-md text-xs leading-6 text-slate-400">
-              {loaded && invoices.length === 0
+              {invoices.length === 0
                 ? 'بعد از تکمیل فرم صدور، روی «ذخیره پیش‌فاکتور» بزن و نام مشتری را ثبت کن. سند در همین صفحه نمایش داده می‌شود.'
                 : 'فیلترها را تغییر بده یا عبارت جست‌وجو را کوتاه‌تر کن.'}
             </p>
-            {loaded && invoices.length === 0 ? (
+            {invoices.length === 0 ? (
               <Button asChild size="sm" className="mt-5">
                 <Link href="/pre-invoices">ایجاد اولین پیش‌فاکتور</Link>
               </Button>
@@ -599,17 +350,16 @@ export function SavedInvoicesPage() {
           </div>
         )}
       </main>
+
       <DeleteConfirmDialog
         open={Boolean(deleteId)}
         onClose={() => {
-          if (!deletePending) setDeleteId(null);
+          if (!deleteInvoice.isPending) setDeleteId(null);
         }}
-        onConfirm={() => {
-          if (deleteId) void removeInvoice(deleteId);
-        }}
+        onConfirm={handleDelete}
         title="حذف پیش‌فاکتور"
         description={`پیش‌فاکتور «${invoices.find((invoice) => invoice.id === deleteId)?.customerName ?? ''}» حذف شود؟ این عملیات قابل بازگشت نیست.`}
-        isPending={deletePending}
+        isPending={deleteInvoice.isPending}
       />
     </>
   );

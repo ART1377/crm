@@ -60,6 +60,14 @@ export const preInvoiceDataClient = {
       await refreshInvoiceBackup();
       return result;
     },
+    setConverted: async (id: string, isConvertedToInvoice: boolean) => {
+      const saved = await request<SavedInvoice>(`/api/pre-invoices/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isConvertedToInvoice }),
+      });
+      await refreshInvoiceBackup();
+      return saved;
+    },
   },
   companies: {
     list: () => request<SavedCompany[]>('/api/pre-invoices/data/companies'),

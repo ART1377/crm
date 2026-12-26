@@ -14,18 +14,14 @@ export const metadata: Metadata = {
   description: 'سیستم مدیریت ارتباط با مشتریان برای فروش تلفنی',
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="fa" dir="rtl" className="h-screen overflow-hidden">
       <body className="bg-background h-screen overflow-hidden">
         <QueryProvider>
-          <div className="flex h-screen max-h-screen">
+          <div className="flex h-screen max-h-screen flex-col lg:flex-row">
             <Navbar />
-            <main className="flex-1 overflow-hidden">{children}</main>{' '}
+            <main className="flex-1 overflow-hidden">{children}</main>
           </div>
           <ToastProvider />
         </QueryProvider>

@@ -49,7 +49,6 @@ import {
 } from '@/features/preinvoice/utils/persian-date';
 
 import { commissionInvoicesService } from '@/features/leads/api/commission-invoices.api';
-import { sortByJalaliIssueDate } from '@/features/leads/utils/issue-date-sorting';
 import type {
   CommissionInvoiceInput,
   CommissionInvoiceRecord,
@@ -63,10 +62,12 @@ import {
   type CommissionAmountField,
   type CommissionAmounts,
 } from '@/features/leads/utils/commission-invoice-utils';
+import { sortByJalaliIssueDate } from '@/features/leads/utils/issue-date-sorting';
+import { PREINVOICE_QUERY_KEY } from '@/lib/query-keys';
 
 const DEFAULT_VAT_RATE = 10;
 const NO_PREINVOICE = '__none__';
-const PREINVOICE_COMPANIES_QUERY_KEY = ['preinvoice-companies'] as const;
+const PREINVOICE_COMPANIES_QUERY_KEY = [PREINVOICE_QUERY_KEY, 'companies'] as const;
 
 const DEFAULT_FORM: CommissionInvoiceInput = {
   performingCompany: '',
