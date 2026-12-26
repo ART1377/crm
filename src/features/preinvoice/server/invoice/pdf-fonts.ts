@@ -28,13 +28,9 @@ const FALLBACK_FONT_FAMILY = 'Sahel FD';
 const FONT_DIRECTORY_RELATIVE_PATH = 'sahel-fd';
 
 export interface PdfFontEnvironment {
-  /** Maps each family in the XLSX template to the exact family name stored inside its TTF. */
   fontFamilies?: Record<string, string>;
-  /** Font names from TTF metadata, used to verify the PDF font dictionary. */
   fontVerificationNames?: Record<string, string[]>;
-  /** Real style of the supplied face; important for Bold-only legacy fonts. */
   fontFaceStyles?: Record<string, { bold?: boolean; italic?: boolean }>;
-  /** Fontconfig environment, used for isolated Linux fallback fonts. */
   env?: NodeJS.ProcessEnv;
 }
 
@@ -48,7 +44,6 @@ async function readMacFontProfile(): Promise<unknown> {
     timeoutMs: 30_000,
     timeoutMessage: 'بررسی فونت‌های macOS بیش از حد طول کشید.',
   });
-
   try {
     return JSON.parse(result.stdout) as unknown;
   } catch {
@@ -112,9 +107,6 @@ async function loadProjectMacTemplateFonts(): Promise<
 
 function profileContainsFont(profile: unknown, metadata: TrueTypeFontMetadata): boolean {
   const profileText = normalizeFontName(JSON.stringify(profile));
-  // A family-only match is not sufficient. For example, macOS may already
-  // list a regular B Titr face even though the project supplies B Titr Bold.
-  // Require the exact full/PostScript face before deciding it is installed.
   const exactFaceNames = [metadata.fullName, metadata.postScriptName]
     .map(normalizeFontName)
     .filter((name) => name.length >= 5);
@@ -226,8 +218,6 @@ async function resolveMacTemplateFontFamilies(): Promise<PdfFontEnvironment> {
   const fontVerificationNames: Record<string, string[]> = {};
   const fontFaceStyles: Record<string, { bold?: boolean; italic?: boolean }> = {};
   for (const { templateFamily, metadata } of projectFonts) {
-    // Use the canonical family recorded in the supplied TTF, not the filename
-    // and not a guessed alias returned by Font Book.
     fontFamilies[templateFamily] = metadata.familyName;
     fontVerificationNames[metadata.familyName] = metadata.aliases;
     fontFaceStyles[templateFamily] = getFaceStyle(templateFamily, metadata);
@@ -274,6 +264,27 @@ async function detectLinuxOriginalTemplateFonts(): Promise<boolean> {
     const expected = TEMPLATE_FONTS[index] ?? '';
     return Boolean(match && normalizeFontName(match).includes(normalizeFontName(expected)));
   });
+}
+
+/** Load the exact TTF files shipped in the project. Used on Linux (incl. Vercel). */
+async function loadProjectTemplateFontsForLinux(): Promise<{
+  files: PreparedFontFile[];
+  families: string[];
+}> {
+  const fontDirectory = path.join(process.cwd(), PROJECT_PDF_FONT_DIRECTORY);
+  const availableFiles = await readdir(fontDirectory).catch(() => []);
+  const byLower = new Map(availableFiles.map((name) => [name.toLowerCase(), name]));
+
+  const files: PreparedFontFile[] = [];
+  const families: string[] = [];
+  for (const { fileName, templateFamily } of MAC_TEMPLATE_FONT_FILES) {
+    const actual = byLower.get(fileName.toLowerCase());
+    if (!actual) continue;
+    const bytes = new Uint8Array(await readFile(path.join(fontDirectory, actual)));
+    files.push({ fileName: actual, bytes });
+    families.push(templateFamily);
+  }
+  return { files, families };
 }
 
 let fallbackFontsPromise: Promise<PreparedFontFile[]> | undefined;
@@ -325,7 +336,8 @@ function xmlEscapePath(value: string): string {
 
 async function prepareLinuxFont(
   temporaryDirectory: string,
-  fontFiles: PreparedFontFile[]
+  fontFiles: PreparedFontFile[],
+  verifyFamilies: string[] = [FALLBACK_FONT_FAMILY]
 ): Promise<NodeJS.ProcessEnv> {
   const fontsDirectory = path.join(temporaryDirectory, 'pdf-fonts');
   const cacheDirectory = path.join(temporaryDirectory, 'font-cache');
@@ -365,9 +377,21 @@ async function prepareLinuxFont(
     // LibreOffice will still read the additional font directory via Fontconfig.
   }
 
-  const match = await getFontconfigMatch(FALLBACK_FONT_FAMILY, environment);
-  if (!match || !normalizeFontName(match).includes(normalizeFontName(FALLBACK_FONT_FAMILY))) {
-    throw new Error('فونت Sahel FD برای رندر PDF توسط LibreOffice شناسایی نشد.');
+  const results = await Promise.all(
+    verifyFamilies.map(async (family) => {
+      const match = await getFontconfigMatch(family, environment);
+      return {
+        family,
+        matched: Boolean(match && normalizeFontName(match).includes(normalizeFontName(family))),
+      };
+    })
+  );
+  const missing = results.filter((r) => !r.matched).map((r) => r.family);
+  if (missing.length > 0) {
+    throw new Error(
+      `فونت‌های PDF توسط LibreOffice شناسایی نشدند: ${missing.join('، ')}. ` +
+        'مطمئن شو فایل‌های TTF در assets/fonts/pdf قرار دارند و دسترسی خواندنی دارند.'
+    );
   }
   return environment;
 }
@@ -376,22 +400,32 @@ export async function preparePdfFontEnvironment(
   temporaryDirectory: string
 ): Promise<PdfFontEnvironment> {
   if (process.platform === 'darwin') {
-    // On macOS, use the actual font files supplied in the project. If needed,
-    // register them in the current user's Fonts folder before LibreOffice starts.
     return resolveMacTemplateFontFamilies();
   }
 
-  if (process.platform === 'linux' && (await detectLinuxOriginalTemplateFonts())) {
-    return {
-      fontFamilies: Object.fromEntries(TEMPLATE_FONTS.map((font) => [font, font])),
-    };
-  }
-
   if (process.platform === 'linux') {
-    const fontFiles = await loadFallbackFonts();
+    // 1. System fonts already present → use them directly.
+    if (await detectLinuxOriginalTemplateFonts()) {
+      return {
+        fontFamilies: Object.fromEntries(TEMPLATE_FONTS.map((font) => [font, font])),
+      };
+    }
+
+    // 2. Project TTF files present → register them with Fontconfig (Vercel path).
+    const { files, families } = await loadProjectTemplateFontsForLinux();
+    if (files.length > 0) {
+      const env = await prepareLinuxFont(temporaryDirectory, files, families);
+      return {
+        fontFamilies: Object.fromEntries(TEMPLATE_FONTS.map((font) => [font, font])),
+        env,
+      };
+    }
+
+    // 3. Last resort → fall back to bundled Sahel FD.
+    const fallbackFiles = await loadFallbackFonts();
     return {
       fontFamilies: Object.fromEntries(TEMPLATE_FONTS.map((font) => [font, FALLBACK_FONT_FAMILY])),
-      env: await prepareLinuxFont(temporaryDirectory, fontFiles),
+      env: await prepareLinuxFont(temporaryDirectory, fallbackFiles, [FALLBACK_FONT_FAMILY]),
     };
   }
 
