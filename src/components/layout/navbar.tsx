@@ -130,9 +130,7 @@ export function Navbar() {
           </SheetTrigger>
           <SheetContent side="right" className="w-72! p-0 sm:max-w-xs" showCloseButton={false}>
             <SheetTitle className="sr-only">منوی ناوبری</SheetTitle>
-            <SheetDescription className="sr-only">
-              دسترسی به بخش‌های مختلف برنامه
-            </SheetDescription>
+            <SheetDescription className="sr-only">دسترسی به بخش‌های مختلف برنامه</SheetDescription>
             <div className="flex h-full flex-col">
               <Brand />
               <NavItems onNavigate={() => setOpen(false)} />
