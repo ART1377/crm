@@ -28,9 +28,13 @@ const FALLBACK_FONT_FAMILY = 'Sahel FD';
 const FONT_DIRECTORY_RELATIVE_PATH = 'sahel-fd';
 
 export interface PdfFontEnvironment {
+  /** Maps each family in the XLSX template to the exact family name stored inside its TTF. */
   fontFamilies?: Record<string, string>;
+  /** Font names from TTF metadata, used to verify the PDF font dictionary. */
   fontVerificationNames?: Record<string, string[]>;
+  /** Real style of the supplied face; important for Bold-only legacy fonts. */
   fontFaceStyles?: Record<string, { bold?: boolean; italic?: boolean }>;
+  /** Fontconfig environment, used for isolated Linux fallback fonts. */
   env?: NodeJS.ProcessEnv;
 }
 
@@ -44,6 +48,7 @@ async function readMacFontProfile(): Promise<unknown> {
     timeoutMs: 30_000,
     timeoutMessage: 'بررسی فونت‌های macOS بیش از حد طول کشید.',
   });
+
   try {
     return JSON.parse(result.stdout) as unknown;
   } catch {
@@ -107,6 +112,9 @@ async function loadProjectMacTemplateFonts(): Promise<
 
 function profileContainsFont(profile: unknown, metadata: TrueTypeFontMetadata): boolean {
   const profileText = normalizeFontName(JSON.stringify(profile));
+  // A family-only match is not sufficient. For example, macOS may already
+  // list a regular B Titr face even though the project supplies B Titr Bold.
+  // Require the exact full/PostScript face before deciding it is installed.
   const exactFaceNames = [metadata.fullName, metadata.postScriptName]
     .map(normalizeFontName)
     .filter((name) => name.length >= 5);
@@ -218,6 +226,8 @@ async function resolveMacTemplateFontFamilies(): Promise<PdfFontEnvironment> {
   const fontVerificationNames: Record<string, string[]> = {};
   const fontFaceStyles: Record<string, { bold?: boolean; italic?: boolean }> = {};
   for (const { templateFamily, metadata } of projectFonts) {
+    // Use the canonical family recorded in the supplied TTF, not the filename
+    // and not a guessed alias returned by Font Book.
     fontFamilies[templateFamily] = metadata.familyName;
     fontVerificationNames[metadata.familyName] = metadata.aliases;
     fontFaceStyles[templateFamily] = getFaceStyle(templateFamily, metadata);
@@ -264,45 +274,6 @@ async function detectLinuxOriginalTemplateFonts(): Promise<boolean> {
     const expected = TEMPLATE_FONTS[index] ?? '';
     return Boolean(match && normalizeFontName(match).includes(normalizeFontName(expected)));
   });
-}
-
-/**
- * Load TTF files shipped in the project and read their real family names
- * from the metadata. Used on Linux (incl. Vercel), where we can't assume the
- * template family names match what's inside the TTF files.
- */
-async function loadProjectTemplateFontsForLinux(): Promise<{
-  files: PreparedFontFile[];
-  verifyFamilies: string[];
-  fontFamilies: Record<string, string>;
-}> {
-  const fontDirectory = path.join(process.cwd(), PROJECT_PDF_FONT_DIRECTORY);
-  const availableFiles = await readdir(fontDirectory).catch(() => []);
-  const byLower = new Map(availableFiles.map((name) => [name.toLowerCase(), name]));
-
-  const files: PreparedFontFile[] = [];
-  const verifyFamilies: string[] = [];
-  const fontFamilies: Record<string, string> = {};
-
-  for (const { fileName, templateFamily } of MAC_TEMPLATE_FONT_FILES) {
-    const actual = byLower.get(fileName.toLowerCase());
-    if (!actual) continue;
-
-    const bytes = new Uint8Array(await readFile(path.join(fontDirectory, actual)));
-    files.push({ fileName: actual, bytes });
-
-    try {
-      const metadata = readTrueTypeFontMetadata(bytes, actual);
-      verifyFamilies.push(metadata.familyName);
-      fontFamilies[templateFamily] = metadata.familyName;
-    } catch (error) {
-      console.warn(`[PreInvoice PDF] Could not read metadata for ${actual}:`, error);
-      verifyFamilies.push(templateFamily);
-      fontFamilies[templateFamily] = templateFamily;
-    }
-  }
-
-  return { files, verifyFamilies, fontFamilies };
 }
 
 let fallbackFontsPromise: Promise<PreparedFontFile[]> | undefined;
@@ -352,71 +323,15 @@ function xmlEscapePath(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-async function tryFcCache(fontsDirectory: string, env: NodeJS.ProcessEnv): Promise<void> {
-  const candidates = ['/usr/bin/fc-cache', '/usr/local/bin/fc-cache', 'fc-cache'];
-  for (const candidate of candidates) {
-    try {
-      await runPdfCommand(candidate, ['-f', fontsDirectory], {
-        timeoutMs: 15_000,
-        timeoutMessage: 'آماده‌سازی فونت PDF بیش از حد طول کشید.',
-        env,
-      });
-      return;
-    } catch {
-      // Try next candidate; Fontconfig can still scan lazily without a cache.
-    }
-  }
-  console.warn('[PreInvoice PDF] fc-cache not available; relying on Fontconfig lazy scan.');
-}
-
-async function verifyFontsRegistered(
-  families: string[],
-  env: NodeJS.ProcessEnv
-): Promise<{ missing: string[]; log: string }> {
-  // Prefer fc-list (lists every registered family). Fall back to fc-match if
-  // fc-list is not installed.
-  let listOutput = '';
-  let listSucceeded = false;
-  try {
-    const result = await runPdfCommand('fc-list', [':', 'family'], {
-      timeoutMs: 15_000,
-      timeoutMessage: 'بررسی فونت‌های ثبت‌شده انجام نشد.',
-      env,
-    });
-    listOutput = result.stdout;
-    listSucceeded = true;
-  } catch {
-    listSucceeded = false;
-  }
-
-  if (listSucceeded) {
-    const normalizedList = normalizeFontName(listOutput);
-    const missing = families.filter(
-      (family) => !normalizedList.includes(normalizeFontName(family))
-    );
-    return { missing, log: listOutput.slice(0, 2000) };
-  }
-
-  const missing: string[] = [];
-  for (const family of families) {
-    const match = await getFontconfigMatch(family, env);
-    const ok = Boolean(match && normalizeFontName(match).includes(normalizeFontName(family)));
-    if (!ok) missing.push(family);
-  }
-  return { missing, log: '(fc-list unavailable)' };
-}
-
 async function prepareLinuxFont(
   temporaryDirectory: string,
-  fontFiles: PreparedFontFile[],
-  verifyFamilies: string[] = [FALLBACK_FONT_FAMILY]
+  fontFiles: PreparedFontFile[]
 ): Promise<NodeJS.ProcessEnv> {
   const fontsDirectory = path.join(temporaryDirectory, 'pdf-fonts');
   const cacheDirectory = path.join(temporaryDirectory, 'font-cache');
   const configPath = path.join(temporaryDirectory, 'fonts.conf');
   await mkdir(fontsDirectory, { recursive: true });
   await mkdir(cacheDirectory, { recursive: true });
-
   await Promise.all(
     fontFiles.map(({ fileName, bytes }) =>
       writeFile(path.join(fontsDirectory, `PreInvoice-${fileName}`), bytes)
@@ -433,32 +348,27 @@ async function prepareLinuxFont(
   ].join('\n');
   await writeFile(configPath, config, 'utf8');
 
-  // HOME + XDG_CACHE_HOME are writable temp dirs — needed on Vercel where
-  // the default HOME may be missing or read-only.
   const environment: NodeJS.ProcessEnv = {
     ...process.env,
-    HOME: temporaryDirectory,
-    XDG_CACHE_HOME: cacheDirectory,
     FONTCONFIG_FILE: configPath,
     FONTCONFIG_PATH: path.dirname(configPath),
   };
 
-  await tryFcCache(fontsDirectory, environment);
-
-  const { missing, log } = await verifyFontsRegistered(verifyFamilies, environment);
-  if (missing.length > 0) {
-    console.error('[PreInvoice PDF] Font verification failed:', {
-      missing,
-      fontsDirectory,
-      configPath,
-      fcOutput: log,
+  try {
+    await access('/usr/bin/fc-cache');
+    await runPdfCommand('/usr/bin/fc-cache', ['-f', fontsDirectory], {
+      timeoutMs: 15_000,
+      timeoutMessage: 'آماده‌سازی فونت PDF بیش از حد طول کشید.',
+      env: environment,
     });
-    throw new Error(
-      `فونت‌های PDF توسط LibreOffice شناسایی نشدند: ${missing.join('، ')}. ` +
-        'مطمئن شو فایل‌های TTF در assets/fonts/pdf قرار دارند و دسترسی خواندنی دارند.'
-    );
+  } catch {
+    // LibreOffice will still read the additional font directory via Fontconfig.
   }
 
+  const match = await getFontconfigMatch(FALLBACK_FONT_FAMILY, environment);
+  if (!match || !normalizeFontName(match).includes(normalizeFontName(FALLBACK_FONT_FAMILY))) {
+    throw new Error('فونت Sahel FD برای رندر PDF توسط LibreOffice شناسایی نشد.');
+  }
   return environment;
 }
 
@@ -466,29 +376,22 @@ export async function preparePdfFontEnvironment(
   temporaryDirectory: string
 ): Promise<PdfFontEnvironment> {
   if (process.platform === 'darwin') {
+    // On macOS, use the actual font files supplied in the project. If needed,
+    // register them in the current user's Fonts folder before LibreOffice starts.
     return resolveMacTemplateFontFamilies();
   }
 
+  if (process.platform === 'linux' && (await detectLinuxOriginalTemplateFonts())) {
+    return {
+      fontFamilies: Object.fromEntries(TEMPLATE_FONTS.map((font) => [font, font])),
+    };
+  }
+
   if (process.platform === 'linux') {
-    // 1. System fonts already present → use them directly.
-    if (await detectLinuxOriginalTemplateFonts()) {
-      return {
-        fontFamilies: Object.fromEntries(TEMPLATE_FONTS.map((font) => [font, font])),
-      };
-    }
-
-    // 2. Project TTF files present → register them with Fontconfig (Vercel path).
-    const { files, verifyFamilies, fontFamilies } = await loadProjectTemplateFontsForLinux();
-    if (files.length > 0) {
-      const env = await prepareLinuxFont(temporaryDirectory, files, verifyFamilies);
-      return { fontFamilies, env };
-    }
-
-    // 3. Last resort → fall back to bundled Sahel FD.
-    const fallbackFiles = await loadFallbackFonts();
+    const fontFiles = await loadFallbackFonts();
     return {
       fontFamilies: Object.fromEntries(TEMPLATE_FONTS.map((font) => [font, FALLBACK_FONT_FAMILY])),
-      env: await prepareLinuxFont(temporaryDirectory, fallbackFiles, [FALLBACK_FONT_FAMILY]),
+      env: await prepareLinuxFont(temporaryDirectory, fontFiles),
     };
   }
 

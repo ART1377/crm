@@ -38,7 +38,7 @@ export function InvoiceHeader({
         className="mt-3 mb-5 lg:mt-3"
       />
 
-      <div className="flex mb-6 min-w-0 flex-wrap items-center gap-2">
+      <div className="mb-6 flex min-w-0 flex-wrap items-center gap-2">
         <span className="border-border bg-muted text-muted-foreground inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium">
           {isSaved ? <FileCheck2 className="size-3.5" /> : <FilePlus2 className="size-3.5" />}
           {isSaved ? 'سند ذخیره‌شده' : 'پیش‌نویس جدید'}
