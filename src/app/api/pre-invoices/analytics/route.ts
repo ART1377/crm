@@ -4,9 +4,14 @@ import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
+const RIAL_TO_TOMAN = 10;
+const rialToToman = (rial: number) => Math.round(rial / RIAL_TO_TOMAN);
+const commissionToToman = (amount: number, currency: 'TOMAN' | 'RIAL') =>
+  currency === 'RIAL' ? rialToToman(amount) : Math.round(amount);
+
 export async function GET() {
   try {
-    // ─── Pre-invoice converted stats ─────────────────────────────────────
+    // ─── Pre-invoice converted stats (stored in Rial → convert to Toman) ──
     const invoices = await prisma.preInvoice.findMany({
       where: { isConvertedToInvoice: true },
       select: {
@@ -19,30 +24,37 @@ export async function GET() {
     });
 
     const totalCount = invoices.length;
-    const totalSales = invoices.reduce((sum, inv) => sum + Number(inv.totalAmount), 0);
-    const totalTax = invoices.reduce((sum, inv) => sum + Number(inv.taxAmount), 0);
-    const avgInvoice = totalCount > 0 ? Math.round(totalSales / totalCount) : 0;
+    const totalSalesRial = invoices.reduce((sum, inv) => sum + Number(inv.totalAmount), 0);
+    const totalTaxRial = invoices.reduce((sum, inv) => sum + Number(inv.taxAmount), 0);
+    const totalSales = rialToToman(totalSalesRial);
+    const totalTax = rialToToman(totalTaxRial);
+    const avgInvoice = totalCount > 0 ? Math.round(totalSalesRial / totalCount / RIAL_TO_TOMAN) : 0;
 
-    const monthlyMap = new Map<string, { month: string; count: number; total: number }>();
+    // Monthly — accumulate in Rial, convert at output
+    const monthlyMap = new Map<string, { month: string; count: number; totalRial: number }>();
     for (const inv of invoices) {
       const monthKey = inv.issueDate.slice(0, 7);
       if (!/^\d{4}\/\d{2}$/.test(monthKey)) continue;
-      const existing = monthlyMap.get(monthKey) ?? { month: monthKey, count: 0, total: 0 };
+      const existing = monthlyMap.get(monthKey) ?? { month: monthKey, count: 0, totalRial: 0 };
       existing.count += 1;
-      existing.total += Number(inv.totalAmount);
+      existing.totalRial += Number(inv.totalAmount);
       monthlyMap.set(monthKey, existing);
     }
-    const monthly = Array.from(monthlyMap.values()).sort((a, b) => a.month.localeCompare(b.month));
+    const monthly = Array.from(monthlyMap.values())
+      .map((m) => ({ month: m.month, count: m.count, total: rialToToman(m.totalRial) }))
+      .sort((a, b) => a.month.localeCompare(b.month));
 
-    const buyerMap = new Map<string, { name: string; count: number; total: number }>();
+    // Top buyers — accumulate in Rial, convert at output
+    const buyerMap = new Map<string, { name: string; count: number; totalRial: number }>();
     for (const inv of invoices) {
       const name = inv.customerName.trim() || 'نامشخص';
-      const existing = buyerMap.get(name) ?? { name, count: 0, total: 0 };
+      const existing = buyerMap.get(name) ?? { name, count: 0, totalRial: 0 };
       existing.count += 1;
-      existing.total += Number(inv.totalAmount);
+      existing.totalRial += Number(inv.totalAmount);
       buyerMap.set(name, existing);
     }
     const topBuyers = Array.from(buyerMap.values())
+      .map((b) => ({ name: b.name, count: b.count, total: rialToToman(b.totalRial) }))
       .sort((a, b) => b.total - a.total)
       .slice(0, 5);
 
@@ -67,7 +79,6 @@ export async function GET() {
       },
     });
 
-    // Format: "person - businessName" (or just businessName if no contact person).
     const leadDisplayName = (c: (typeof commissions)[number]): string => {
       const person = c.lead?.contactPerson?.trim() || '';
       const business = c.lead?.businessName?.trim() || c.leadBusinessName?.trim() || '';
@@ -75,15 +86,14 @@ export async function GET() {
       return business || person || c.clientCompany?.trim() || 'نامشخص';
     };
 
-    const totalProfit = commissions.reduce((s, c) => s + Number(c.ourCommissionAmount), 0);
+    const totalProfit = commissions.reduce(
+      (s, c) =>
+        s + commissionToToman(Number(c.ourCommissionAmount), c.currency as 'TOMAN' | 'RIAL'),
+      0
+    );
     const avgProfit = commissions.length > 0 ? Math.round(totalProfit / commissions.length) : 0;
-    const distinctCurrencies = new Set(commissions.map((c) => c.currency));
-    const mixedCurrencies = distinctCurrencies.size > 1;
-    const currency: 'TOMAN' | 'RIAL' = mixedCurrencies
-      ? 'TOMAN'
-      : ((Array.from(distinctCurrencies)[0] as 'TOMAN' | 'RIAL' | undefined) ?? 'TOMAN');
 
-    // Group by lead (leadId when available, else fall back to stored business name).
+    // Group by lead, summing converted Toman amounts
     const profitByLeadMap = new Map<
       string,
       { leadId: string | null; displayName: string; count: number; profit: number }
@@ -98,16 +108,18 @@ export async function GET() {
         profit: 0,
       };
       existing.count += 1;
-      existing.profit += Number(c.ourCommissionAmount);
+      existing.profit += commissionToToman(
+        Number(c.ourCommissionAmount),
+        c.currency as 'TOMAN' | 'RIAL'
+      );
       profitByLeadMap.set(key, existing);
     }
     const profitByLead = Array.from(profitByLeadMap.values())
       .sort((a, b) => b.profit - a.profit)
       .slice(0, 5);
 
-    const topProfitableInvoices = [...commissions]
-      .sort((a, b) => Number(b.ourCommissionAmount) - Number(a.ourCommissionAmount))
-      .slice(0, 5)
+    // Top profitable invoices — convert to Toman, then sort
+    const topProfitableInvoices = commissions
       .map((c) => ({
         id: c.id,
         leadId: c.leadId,
@@ -115,10 +127,15 @@ export async function GET() {
         clientCompany: c.clientCompany,
         performingCompany: c.performingCompany,
         invoiceDate: c.invoiceDate,
-        currency: c.currency,
-        ourCommissionAmount: Number(c.ourCommissionAmount),
+        currency: 'TOMAN' as const,
+        ourCommissionAmount: commissionToToman(
+          Number(c.ourCommissionAmount),
+          c.currency as 'TOMAN' | 'RIAL'
+        ),
         ourCommissionPercent: Number(c.ourCommissionPercent),
-      }));
+      }))
+      .sort((a, b) => b.ourCommissionAmount - a.ourCommissionAmount)
+      .slice(0, 5);
 
     return NextResponse.json({
       totalCount,
@@ -130,8 +147,8 @@ export async function GET() {
       commissionCount: commissions.length,
       totalProfit,
       avgProfit,
-      currency,
-      mixedCurrencies,
+      currency: 'TOMAN' as const,
+      mixedCurrencies: false,
       profitByLead,
       topProfitableInvoices,
     });

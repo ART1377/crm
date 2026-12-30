@@ -15,6 +15,7 @@ import { StatCard } from './components/card';
 import { ConversionCard } from './components/conversion-card';
 import { IndustryChart } from './components/industry-chart';
 import { IndustryTable } from './components/industry-table';
+import { InvoiceOverview } from './components/invoice-overview';
 import { DashboardSkeleton } from './components/skeleton';
 import { SourceConversionTable } from './components/source-conversion-table';
 import { SourceIndustryChart } from './components/source-industry-chart';
@@ -23,7 +24,6 @@ import { TasksOverview } from './components/tasks-overview';
 import { TasksProgressCard } from './components/tasks-progress-card';
 import { WeeklyCalendar } from './components/weekly-chart';
 import { useDashboardData } from './hooks/use-dashboard-data';
-import { InvoiceOverview } from './components/invoice-overview';
 
 export function DashboardPage() {
   const {

@@ -46,7 +46,7 @@ export function InvoiceSalesChart({ monthly }: InvoiceSalesChartProps) {
       textStyle: { fontFamily: 'Vazirmatn, sans-serif', fontSize: 11 },
     },
     legend: {
-      data: ['فروش (ریال)', 'تعداد فاکتور'],
+      data: ['فروش (تومان)', 'تعداد فاکتور'],
       bottom: 0,
       textStyle: { fontFamily: 'Vazirmatn, sans-serif', fontSize: 10 },
     },
@@ -64,7 +64,7 @@ export function InvoiceSalesChart({ monthly }: InvoiceSalesChartProps) {
     yAxis: [
       {
         type: 'value',
-        name: 'ریال',
+        name: 'تومان',
         axisLabel: {
           fontFamily: 'Vazirmatn, sans-serif',
           fontSize: 10,
@@ -79,7 +79,7 @@ export function InvoiceSalesChart({ monthly }: InvoiceSalesChartProps) {
     ],
     series: [
       {
-        name: 'فروش (ریال)',
+        name: 'فروش (تومان)',
         type: 'bar',
         data: totals,
         itemStyle: { color: '#3b82f6', borderRadius: [4, 4, 0, 0] },

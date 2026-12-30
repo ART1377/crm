@@ -33,7 +33,7 @@ export function TopBuyersCard({ buyers }: TopBuyersCardProps) {
             <TableRow>
               <TableHead className="text-start">خریدار</TableHead>
               <TableHead className="text-center">تعداد فاکتور</TableHead>
-              <TableHead className="text-end">جمع فروش (ریال)</TableHead>
+              <TableHead className="text-end">جمع فروش (تومان)</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
