@@ -5,19 +5,19 @@ import { TooltipFormatterCallback } from 'echarts/types/dist/shared';
 import { Activity } from 'lucide-react';
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { toTehranDateKey } from '@/lib/utils';
 
 interface WeeklyCalendarProps {
   data: { date: string; count: number }[];
 }
 
 function getCalendarData(data: { date: string; count: number }[]) {
-  const today = new Date();
+  const nowMs = Date.now();
   const result: [string, number][] = [];
 
   for (let i = 90; i >= 0; i--) {
-    const date = new Date(today);
-    date.setDate(date.getDate() - i);
-    const key = date.toISOString().split('T')[0];
+    const date = new Date(nowMs - i * 24 * 60 * 60 * 1000);
+    const key = toTehranDateKey(date);
     const found = data.find((d) => d.date === key);
     result.push([key, found?.count ?? 0]);
   }
@@ -33,8 +33,11 @@ export function WeeklyCalendar({ data }: WeeklyCalendarProps) {
       position: 'top',
       textStyle: { fontFamily: 'Vazirmatn, sans-serif', fontSize: 12 },
       formatter: ((params: { value: [string, number] }) => {
-        const date = new Date(params.value[0]);
-        const persianDate = date.toLocaleDateString('fa-IR', { dateStyle: 'full' });
+        const date = new Date(params.value[0] + 'T12:00:00+03:30');
+        const persianDate = date.toLocaleDateString('fa-IR', {
+          dateStyle: 'full',
+          timeZone: 'Asia/Tehran',
+        });
         return `${persianDate}<br/>${params.value[1]} فعالیت`;
       }) as TooltipFormatterCallback<unknown>,
     },
@@ -64,8 +67,8 @@ export function WeeklyCalendar({ data }: WeeklyCalendarProps) {
       right: 24,
       cellSize: ['auto', 16],
       range: [
-        new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString().split('T')[0],
-        new Date().toISOString().split('T')[0],
+        toTehranDateKey(new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)),
+        toTehranDateKey(new Date()),
       ],
       itemStyle: {
         borderRadius: 4,

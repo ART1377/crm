@@ -253,3 +253,14 @@ export function isMobilePhone(phone: string): boolean {
     (cleaned.startsWith('00989') && cleaned.length === 13)
   );
 }
+
+/** Returns the YYYY-MM-DD date key in Asia/Tehran timezone. */
+export function toTehranDateKey(date: Date | string): string {
+  const d = typeof date === 'string' ? new Date(date) : date;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tehran',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}

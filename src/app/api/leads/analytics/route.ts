@@ -1,6 +1,7 @@
 // src/app/api/leads/analytics/route.ts
 
 import { prisma } from '@/lib/prisma';
+import { toTehranDateKey } from '@/lib/utils';
 import { NextResponse } from 'next/server';
 
 export async function GET() {
@@ -52,7 +53,7 @@ export async function GET() {
     }
 
     for (const activity of recentActivities) {
-      const key = activity.createdAt.toISOString().split('T')[0];
+      const key = toTehranDateKey(activity.createdAt);
       if (dailyActivity[key] !== undefined) {
         dailyActivity[key]++;
       }
@@ -62,7 +63,7 @@ export async function GET() {
       industryStats,
       sourceByIndustry,
       sourceByIndustryAndStatus,
-      sourceConversionStats, // ✅ جدید
+      sourceConversionStats,
       dailyActivity: Object.entries(dailyActivity).map(([date, count]) => ({ date, count })),
     });
   } catch (error) {

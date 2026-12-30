@@ -4,16 +4,30 @@ import { Download, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 
+import type { CrossCheckPerson } from '../../types/contacts-cross-check';
+import { ExportDialog } from './export-dialog';
+
 interface BulkActionsProps {
   selectedCount: number;
   totalCount: number;
+  visibleItems: CrossCheckPerson[];
+  allItems: CrossCheckPerson[];
+  selectedItems: CrossCheckPerson[];
   onExportSelected: () => void;
   onExportAll: () => void;
   onClearSelection: () => void;
 }
 
 export function BulkActions(props: BulkActionsProps) {
-  const { selectedCount, totalCount, onExportSelected, onExportAll, onClearSelection } = props;
+  const {
+    selectedCount,
+    visibleItems,
+    allItems,
+    selectedItems,
+    onExportSelected,
+    onExportAll,
+    onClearSelection,
+  } = props;
 
   return (
     <div className="bg-primary/5 border-primary/20 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
@@ -34,20 +48,45 @@ export function BulkActions(props: BulkActionsProps) {
           </Button>
         )}
       </div>
+
       <div className="flex flex-wrap items-center gap-2">
+        <ExportDialog
+          visibleItems={visibleItems}
+          allItems={allItems}
+          selectedItems={selectedItems}
+          trigger={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={allItems.length === 0}
+              className="gap-2"
+            >
+              <Download className="h-4 w-4" />
+              خروجی ({visibleItems.length.toLocaleString('fa-IR')})
+            </Button>
+          }
+        />
         <Button
           type="button"
           variant="outline"
           size="sm"
           onClick={onExportAll}
-          disabled={totalCount === 0}
+          disabled={allItems.length === 0}
+          className="gap-2"
         >
-          <Download size={14} />
-          خروجی همه ({totalCount.toLocaleString('fa-IR')})
+          <Download className="h-4 w-4" />
+          ذخیره همه ({allItems.length.toLocaleString('fa-IR')})
         </Button>
-        <Button type="button" size="sm" onClick={onExportSelected} disabled={selectedCount === 0}>
-          <Download size={14} />
-          خروجی انتخاب‌شده ({selectedCount.toLocaleString('fa-IR')})
+        <Button
+          type="button"
+          size="sm"
+          onClick={onExportSelected}
+          disabled={selectedCount === 0}
+          className="gap-2"
+        >
+          <Download className="h-4 w-4" />
+          ذخیره مخاطبین ({selectedCount.toLocaleString('fa-IR')})
         </Button>
       </div>
     </div>

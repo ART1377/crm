@@ -14,6 +14,7 @@ import { Task } from '@/features/tasks/types/tasks-types';
 
 import { countOverdueTasks, formatDate } from '@/lib/utils';
 
+import { getTaskDueInfo } from '@/features/tasks/utils/task-utils';
 import { EditTaskDialog } from './edit-task-dialog';
 
 export function TaskSidebar({ tasks, leadId }: { tasks: Task[]; leadId: string }) {
@@ -29,10 +30,7 @@ export function TaskSidebar({ tasks, leadId }: { tasks: Task[]; leadId: string }
 
   const overdueCount = countOverdueTasks(tasks);
 
-  const isOverdue = (task: Task) => {
-    if (task.isCompleted) return false;
-    return countOverdueTasks([task]) > 0;
-  };
+  const isOverdue = (task: Task) => getTaskDueInfo(task).isOverdue;
 
   return (
     <Card className={overdueCount > 0 ? 'border-red-200 ring-1 ring-red-100' : ''}>

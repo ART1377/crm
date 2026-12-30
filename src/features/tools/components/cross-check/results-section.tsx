@@ -13,6 +13,7 @@ interface ResultsSectionProps {
 
 export function ResultsSection({ items, stats }: ResultsSectionProps) {
   const r = useCrossCheckResults(items);
+  const selectedItems = items.filter((i) => r.selectedIds.has(i.id));
 
   return (
     <div className="space-y-4">
@@ -26,6 +27,9 @@ export function ResultsSection({ items, stats }: ResultsSectionProps) {
       <BulkActions
         selectedCount={r.selectedIds.size}
         totalCount={r.visibleItems.length}
+        visibleItems={r.visibleItems}
+        allItems={items}
+        selectedItems={selectedItems}
         onExportSelected={r.exportSelected}
         onExportAll={r.exportAllVisible}
         onClearSelection={r.clearSelection}
