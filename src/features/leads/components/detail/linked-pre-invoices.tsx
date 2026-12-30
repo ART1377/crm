@@ -22,6 +22,7 @@ import { preInvoiceDataClient } from '@/features/preinvoice/api/collections-clie
 import { downloadInvoice } from '@/features/preinvoice/api/export-client';
 import type { ExportFormat, SavedInvoice } from '@/features/preinvoice/types/preinvoice';
 import { calculateInvoiceTotals } from '@/features/preinvoice/utils/calculations';
+import { InvoiceColorButton } from './invoice-color-button';
 
 function formatMoney(value: number) {
   return `${Math.round(value).toLocaleString('fa-IR')} ریال`;
@@ -136,6 +137,12 @@ export function LinkedPreInvoicesCard({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="truncate text-sm font-bold">{invoice.customerName}</p>
+                      <InvoiceColorButton
+                        invoice={invoice}
+                        onUpdated={() =>
+                          queryClient.invalidateQueries({ queryKey: ['lead-pre-invoices', leadId] })
+                        }
+                      />
                       <span
                         className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold ${
                           invoice.isConvertedToInvoice
