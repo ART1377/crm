@@ -23,6 +23,7 @@ import { TasksOverview } from './components/tasks-overview';
 import { TasksProgressCard } from './components/tasks-progress-card';
 import { WeeklyCalendar } from './components/weekly-chart';
 import { useDashboardData } from './hooks/use-dashboard-data';
+import { InvoiceOverview } from './components/invoice-overview';
 
 export function DashboardPage() {
   const {
@@ -112,6 +113,7 @@ export function DashboardPage() {
       <IndustryChart data={industryPieData} />
       <SourceConversionTable data={conversionData} totalLeads={totalLeads} />
       <SourceIndustryChart data={sourceByIndustry} />
+      <InvoiceOverview />
       <TasksOverview />
     </PageWrapper>
   );
