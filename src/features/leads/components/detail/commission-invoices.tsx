@@ -10,6 +10,13 @@ import { DeleteConfirmDialog } from '@/components/shared/delete-dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
+import { commissionInvoicesService } from '@/features/leads/api/commission-invoices.api';
+import type {
+  CommissionInvoiceInput,
+  CommissionInvoiceRecord,
+} from '@/features/leads/schemas/commission-invoices-schemas';
+import { formatCommissionAmount } from '@/features/leads/utils/commission-invoice-utils';
+import { sortByJalaliIssueDate } from '@/features/leads/utils/issue-date-sorting';
 import { preInvoiceDataClient } from '@/features/preinvoice/api/collections-client';
 import {
   findDuplicateCompany,
@@ -23,20 +30,13 @@ import type {
   SavedInvoice,
 } from '@/features/preinvoice/types/preinvoice';
 import { calculateInvoiceTotals } from '@/features/preinvoice/utils/calculations';
-
-import { commissionInvoicesService } from '@/features/leads/api/commission-invoices.api';
-import type {
-  CommissionInvoiceInput,
-  CommissionInvoiceRecord,
-} from '@/features/leads/schemas/commission-invoices-schemas';
-import { formatCommissionAmount } from '@/features/leads/utils/commission-invoice-utils';
-import { sortByJalaliIssueDate } from '@/features/leads/utils/issue-date-sorting';
 import { PREINVOICE_QUERY_KEY } from '@/lib/query-keys';
 
 import { NO_PREINVOICE } from './commission/constants';
 import { CommissionFormDialog } from './commission/form-dialog';
-import { formatTotalsByCurrency } from './commission/formatters';
-import { CommissionInvoiceCard } from './commission/invoice-card';
+import { MonthGroup } from './commission/month-group';
+import { groupInvoicesByMonth } from './commission/month-utils';
+import { SummaryHero } from './commission/summary-hero';
 import { useCommissionForm } from './commission/use-commission-form';
 
 const COMPANIES_KEY = [PREINVOICE_QUERY_KEY, 'companies'] as const;
@@ -76,15 +76,7 @@ export function CommissionInvoicesCard({
     enabled: dialogOpen,
   });
 
-  const sortedInvoices = useMemo(
-    () =>
-      sortByJalaliIssueDate(
-        invoices,
-        (i) => i.invoiceDate,
-        (i) => i.createdAt
-      ),
-    [invoices]
-  );
+  const monthGroups = useMemo(() => groupInvoicesByMonth(invoices), [invoices]);
 
   const preInvoiceOptions = useMemo(
     () => [
@@ -95,10 +87,10 @@ export function CommissionInvoicesCard({
         (i) => i.createdAt
       ).map((inv) => {
         const totals = calculateInvoiceTotals(inv.draft);
-        const number = inv.draft.invoiceNumber.trim();
+        const num = inv.draft.invoiceNumber.trim();
         return {
           value: inv.id,
-          label: number ? `پیش‌فاکتور ${number}` : inv.customerName,
+          label: num ? `پیش‌فاکتور ${num}` : inv.customerName,
           description: `${inv.draft.issueDate || 'بدون تاریخ'} · ${formatCommissionAmount(totals.total, 'RIAL')}`,
         };
       }),
@@ -222,9 +214,6 @@ export function CommissionInvoicesCard({
     });
   };
 
-  const totalBase = formatTotalsByCurrency(invoices, (i) => i.amountBeforeVat);
-  const totalOurShare = formatTotalsByCurrency(invoices, (i) => i.ourCommissionAmount);
-
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
@@ -245,41 +234,13 @@ export function CommissionInvoicesCard({
       </CardHeader>
 
       <CardContent className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="bg-muted/50 rounded-xl p-3">
-            <p className="text-muted-foreground text-[11px]">تعداد فاکتورها</p>
-            <p className="mt-1 text-lg font-bold tabular-nums">
-              {invoices.length.toLocaleString('fa-IR')}
-            </p>
-          </div>
-          <div className="bg-muted/50 rounded-xl p-3">
-            <p className="text-muted-foreground text-[11px]">جمع مبلغ قبل از ارزش افزوده</p>
-            <p className="mt-1 text-sm font-bold tabular-nums">{totalBase}</p>
-          </div>
-          <div className="bg-primary/5 rounded-xl p-3">
-            <p className="text-muted-foreground text-[11px]">جمع سهم ما</p>
-            <p className="text-primary mt-1 text-sm font-bold tabular-nums">{totalOurShare}</p>
-          </div>
-        </div>
-
         {isLoading ? (
           <div className="space-y-2">
             {[1, 2].map((i) => (
               <div key={i} className="bg-muted/50 h-24 animate-pulse rounded-xl" />
             ))}
           </div>
-        ) : invoices.length ? (
-          <div className="space-y-3">
-            {sortedInvoices.map((invoice) => (
-              <CommissionInvoiceCard
-                key={invoice.id}
-                invoice={invoice}
-                onEdit={() => openEdit(invoice)}
-                onDelete={() => setDeleteId(invoice.id)}
-              />
-            ))}
-          </div>
-        ) : (
+        ) : invoices.length === 0 ? (
           <div className="rounded-xl border border-dashed p-8 text-center">
             <Calculator className="text-muted-foreground/60 mx-auto size-7" />
             <p className="mt-3 text-sm font-semibold">هنوز فاکتور کمیسیونی ثبت نشده است</p>
@@ -290,6 +251,20 @@ export function CommissionInvoicesCard({
               <FilePlus2 className="size-4" /> ثبت اولین فاکتور
             </Button>
           </div>
+        ) : (
+          <>
+            <SummaryHero invoices={invoices} />
+            <div className="space-y-4">
+              {monthGroups.map((group) => (
+                <MonthGroup
+                  key={group.month || '__no_date__'}
+                  group={group}
+                  onEdit={openEdit}
+                  onDelete={setDeleteId}
+                />
+              ))}
+            </div>
+          </>
         )}
       </CardContent>
 
